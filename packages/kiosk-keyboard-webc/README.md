@@ -422,8 +422,8 @@ A keyboard that is not in the document is inert: property changes are recorded a
 
 `auto-show` (with `docked`, and while not `disabled`) listens for `focusin` and `focusout` on the whole document, in the capture phase:
 
-1. **Opens** when focus lands on an element an `<input>` or `<textarea>` resolves from: the element itself, one in its light DOM, or one up to three shadow roots down (through `setTargetResolver()` when one is set). The input becomes the active target. Any `<input>` qualifies, so set `controls` on a page with checkboxes or other non-text inputs.
-2. **Filters by `controls`** when it is set: only a focused element that carries one of the listed ids, or has an ancestor within five levels that does, opens the keyboard. A UI5 view prefix (`container-app---view--`) is stripped before comparing, so `controls="myInput"` matches a UI5-rendered id.
+1. **Opens** when focus lands on an element a text-editable `<input>` or `<textarea>` resolves from: the element itself, one in its light DOM, or one up to three shadow roots down (through `setTargetResolver()` when one is set). Non-textual `<input>` types (`checkbox`, `radio`, `range`, `file`, `color`, `submit`, `button`, `reset`, `image`, `hidden`) are ignored automatically. The resolved input becomes the active target.
+2. **Filters by `controls`** when it is set: only a focused element that carries one of the listed ids, or has an ancestor within five levels (crossing shadow boundaries) that does, opens the keyboard. When `<kiosk-keyboard>` is inside a `ShadowRoot`, `controls` ID lookup checks that enclosing `ShadowRoot` first before falling back to `document.getElementById()`. A UI5 view prefix (`container-app---view--`) is stripped before comparing, so `controls="myInput"` matches a UI5-rendered id.
 3. **Leaves another keyboard's input alone.** An input is skipped when another live keyboard already targets it or lists it in its own `controls`. A keyboard that is disabled, disconnected, not rendered, or docked and closed never blocks another.
 4. **Closes** one animation frame after focus leaves, unless focus has moved into the keyboard or onto another input this keyboard would open for. A `show()` in that frame cancels the close.
 
@@ -998,8 +998,9 @@ The keyboard ignores the string `commit()` returns: in-progress text must alread
 Middleware lifecycle:
 
 - **Layout switch**: `commit()` is called, instance discarded. A fresh instance is created when the layout activates again.
-- **Component destroyed**: `reset()` is called. In-progress composition is discarded, not flushed.
-- **Target switch** (focus moving to another input, or `setTargetElement()` with a different one): `commit()` is called to avoid orphaned preedit text. A `keyboard-type` change commits too.
+- **Target switch / `keyboard-type` change**: `commit()` is called to avoid orphaned preedit text.
+- **Docked `close()` / `open = false`**: `commit()` is called before firing `after-close`, and the instance is discarded.
+- **`reset()` / Component destroyed**: `reset()` is called. In-progress composition is discarded, not flushed.
 
 > [!NOTE]
 > A `middleware` on a custom layout shadows the built-in factory for the same layout (for example, `name="ja-kana"` with a `middleware` of your own replaces the bundled kana-dakuten middleware on that element), and `suppress="Middleware"` disables the built-in composer for that layout so its keycaps type directly.

@@ -824,7 +824,7 @@ kb.setLayout("my-layout");
 
 The `handleKey` method receives:
 
-- `key`: the raw key value from the layout definition (e.g., `"a"`, `"{backspace}"`, `"{enter}"`)
+- `key`: the shift-resolved character for character keys (e.g., `"a"`, `"A"`, `"ㄲ"`, `"ぁ"`), or the raw action token for action keys (`"{backspace}"`, `"{enter}"`)
 - `target`: the DOM input element the keyboard is typing into
 
 When `handleKey` returns `true`, the keyboard skips default handling. The factory takes no arguments, so close over the control, as above, and edit through its public `insertText(text)` and `deleteBackward()`, which keep `maxlength` and the browser undo stack and fire UI5 `liveChange` for the model binding; assigning `target.value` skips all of that. Replacing the character before the caret takes a `deleteBackward()` and an `insertText()`, so the target sees two edits. (Do not reach into `ui5/kiosk/internal/*`, which is unstable, see [API stability](#api-stability).)
@@ -836,8 +836,9 @@ The keyboard ignores the string `commit()` returns: in-progress text must alread
 Middleware lifecycle:
 
 - **Layout switch**: `commit()` is called, instance discarded. A fresh instance is created when the layout activates again. Covers both the `{layout:*}` key and a programmatic `setLayout()`.
-- **Target switch**: `commit()` is called and the instance is discarded, so an in-progress syllable is flushed to the old input and the new target starts a fresh composition.
-- **Component destroyed**: `reset()` is called. In-progress composition is discarded, not flushed.
+- **Target switch / `keyboardType` change**: `commit()` is called and the instance is discarded, so an in-progress syllable is flushed to the old input and the new target starts a fresh composition.
+- **Docked `close()`**: `commit()` is called before firing the deferred `change` event on the target input, and the instance is discarded.
+- **`reset()` / Component destroyed**: `reset()` is called. In-progress composition is discarded, not flushed.
 
 `hangul-compose` also ends a composition on its own:
 
