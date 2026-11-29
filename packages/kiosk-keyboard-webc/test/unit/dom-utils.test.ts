@@ -367,7 +367,11 @@ describe("composedContains", () => {
 });
 
 describe("getElementByIdInScope", () => {
-  it("prefers a sibling inside the host's enclosing ShadowRoot over document", () => {
+  it("prefers a sibling inside the host's enclosing ShadowRoot over a light-DOM element with the same id", () => {
+    const lightTarget = document.createElement("input");
+    lightTarget.id = "scoped-id";
+    document.body.appendChild(lightTarget);
+
     const wrapper = document.createElement("div");
     const shadow = wrapper.attachShadow({ mode: "open" });
     const shadowTarget = document.createElement("input");
@@ -375,6 +379,10 @@ describe("getElementByIdInScope", () => {
     const host = document.createElement("div");
     shadow.append(shadowTarget, host);
 
-    expect(getElementByIdInScope(host, "scoped-id")).toBe(shadowTarget);
+    try {
+      expect(getElementByIdInScope(host, "scoped-id")).toBe(shadowTarget);
+    } finally {
+      lightTarget.remove();
+    }
   });
 });
