@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.3](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.2...ui5-lib-hotkeys-v0.2.3) (2026-11-29)
+
+
+### Bug Fixes
+
+* address full repo review findings across hotkeys, kiosk, webc, demo, and tooling ([0e43666](https://github.com/wridgeu/ui5-keyboard/commit/0e436667ea41d820893692a46de387602f51ad78))
+* **hotkeys:** fix callback target precedence, recorder guards, sequence display, and shadow focus ([e429703](https://github.com/wridgeu/ui5-keyboard/commit/e429703e3040053ba3a60d791b639761f60bb2d5))
+* **hotkeys:** ignore detached callback targets in TargetMismatch and test whitespace routes ([dff3cd6](https://github.com/wridgeu/ui5-keyboard/commit/dff3cd660fb8602c89e83fea9f952a1770b34b1b))
+
 ## [0.2.2](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.1...ui5-lib-hotkeys-v0.2.2) (2026-11-24)
 
 

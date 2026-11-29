@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.4](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-kiosk-keyboard-v0.2.3...ui5-lib-kiosk-keyboard-v0.2.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* address full repo review findings across hotkeys, kiosk, webc, demo, and tooling ([0e43666](https://github.com/wridgeu/ui5-keyboard/commit/0e436667ea41d820893692a46de387602f51ad78))
+* **kiosk:** commit composition on close, sync middleware session state, and guard setLayout ([15a2113](https://github.com/wridgeu/ui5-keyboard/commit/15a211385c0cc8f1d3df85bf58aa82b834c42e84))
+* **kiosk:** sync initial locale layout in init and strengthen composition/highlight tests ([0a60127](https://github.com/wridgeu/ui5-keyboard/commit/0a6012799ae2070a1b33845daf329fd96bb37154))
+
+
+### Code Refactoring
+
+* deduplicate target, highlight, and timer helpers and tighten focusout test ([cedd17d](https://github.com/wridgeu/ui5-keyboard/commit/cedd17defae29fc8395087b5eec71cc84bebc278))
+
 ## [0.2.3](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-kiosk-keyboard-v0.2.2...ui5-lib-kiosk-keyboard-v0.2.3) (2026-11-24)
 
 

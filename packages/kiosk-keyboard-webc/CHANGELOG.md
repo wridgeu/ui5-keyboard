@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.4](https://github.com/wridgeu/ui5-keyboard/compare/kiosk-keyboard-webc-v0.2.3...kiosk-keyboard-webc-v0.2.4) (2026-11-29)
+
+
+### Bug Fixes
+
+* address full repo review findings across hotkeys, kiosk, webc, demo, and tooling ([0e43666](https://github.com/wridgeu/ui5-keyboard/commit/0e436667ea41d820893692a46de387602f51ad78))
+* **webc:** filter non-text inputs, fix Shadow DOM focus, and align parity ([8d0367a](https://github.com/wridgeu/ui5-keyboard/commit/8d0367ae9d3519ba27463e34d6c10c90ba3d3dc2))
+
+
+### Code Refactoring
+
+* deduplicate target, highlight, and timer helpers and tighten focusout test ([cedd17d](https://github.com/wridgeu/ui5-keyboard/commit/cedd17defae29fc8395087b5eec71cc84bebc278))
+
 ## [0.2.3](https://github.com/wridgeu/ui5-keyboard/compare/kiosk-keyboard-webc-v0.2.2...kiosk-keyboard-webc-v0.2.3) (2026-11-24)
 
 
