@@ -87,6 +87,7 @@
                     <Input
                         id="numpadInput"
                         placeholder="Numeric input..."
+                        ariaLabelledBy="numpadLabel"
                         class="sapUiSmallMarginTop"
                         width="12rem" />
                     <kiosk:KioskKeyboard

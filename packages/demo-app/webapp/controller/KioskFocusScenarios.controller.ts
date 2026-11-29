@@ -160,6 +160,10 @@ export default class KioskFocusScenarios extends BaseController {
       return;
     }
 
+    if (this._deferredTimer !== null) {
+      clearTimeout(this._deferredTimer);
+      this._deferredTimer = null;
+    }
     keyboard.close();
     keyboard.setAutoShow(false);
   }

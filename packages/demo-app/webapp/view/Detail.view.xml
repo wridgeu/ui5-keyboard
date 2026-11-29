@@ -36,7 +36,7 @@
 
             <Panel headerText="Detail View Shortcuts" class="sapUiSmallMarginBottom">
                 <VBox class="sapUiSmallMargin">
-                    <Text text="F5 here triggers 'Refresh (Detail View)' - different from Main View." />
+                    <Text text="F5 here triggers 'Refresh (Detail View)' (scoped to the detail route)." />
                     <Text text="Ctrl+S / Cmd+S still works (global scope)." />
                     <Text text="Press the back button or Mod+B to return to the Hotkeys Hub." />
                 </VBox>
@@ -50,9 +50,9 @@
                     <Text text="Examples that work: G, F5, Ctrl+Shift+K, Alt+ArrowDown." class="sapUiTinyMarginTop" />
                     <Text text="Not supported as one hotkey: G+K (two action keys) or sequences like G then K." />
                     <Text text="Tip: prefer modifier-based shortcuts for app actions; single letters are often suppressed in inputs with default settings." />
-                    <HBox alignItems="Center" class="sapUiSmallMarginTop">
-                        <Label text="Recorded:" class="sapUiSmallMarginEnd" />
-                        <Input value="{state>/recordedShortcut}" editable="false" width="200px" />
+                    <HBox alignItems="Center" wrap="Wrap" class="sapUiSmallMarginTop">
+                        <Label text="Recorded:" labelFor="recordedShortcutInput" class="sapUiSmallMarginEnd" />
+                        <Input id="recordedShortcutInput" value="{state>/recordedShortcut}" editable="false" width="200px" />
                         <Button
                             text="{= ${state>/isRecording} ? 'Recording...' : 'Record'}"
                             press=".onStartRecording"

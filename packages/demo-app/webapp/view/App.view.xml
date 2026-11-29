@@ -2,7 +2,7 @@
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
     displayBlock="true">
-    <Shell>
+    <Shell class="demoHotkeysApp">
         <App id="appControl" initialPage="bootPage">
             <Page id="bootPage" showHeader="false" />
         </App>

@@ -1,6 +1,7 @@
 import type Dialog from "sap/m/Dialog";
 import type Input from "sap/m/Input";
 import type { Button$PressEvent } from "sap/m/Button";
+import type { Router$RouteMatchedEvent } from "sap/ui/core/routing/Router";
 import type KioskKeyboard from "ui5/kiosk/KioskKeyboard";
 import type { KioskKeyboard$KeyPressEvent } from "ui5/kiosk/KioskKeyboard";
 import { Scope } from "../constants";
@@ -20,11 +21,18 @@ import BaseController from "./BaseController";
 export default class KioskDialog extends BaseController {
   private _dialogA?: Promise<Dialog>;
   private _dialogB?: Promise<Dialog>;
+  private _routeActive = false;
 
   override onInit(): void {
     const stateModel = this.getStateModel();
     stateModel.setProperty("/dialogDockedOpen", false);
     stateModel.setProperty("/dialogLastKey", "None");
+    this.getRouter().attachRouteMatched(this._onRouteMatched, this);
+  }
+
+  override onExit(): void {
+    this.getRouter().detachRouteMatched(this._onRouteMatched, this);
+    this._setKeyboardRouteActive(false);
   }
 
   onKeyPress(event: KioskKeyboard$KeyPressEvent): void {
@@ -72,6 +80,7 @@ export default class KioskDialog extends BaseController {
   }
 
   onDialogAfterClose(): void {
+    if (!this._routeActive) return;
     // Re-focus page input so the docked keyboard resumes.
     // SAFETY: KioskDialog.view.xml declares pageInput as a sap.m.Input; the undefined arm covers
     // an afterClose that arrives once the view is gone.
@@ -79,7 +88,27 @@ export default class KioskDialog extends BaseController {
   }
 
   onNavBack(): void {
+    this._setKeyboardRouteActive(false);
     // Router navigation closes any open dialog automatically (closeOnNavigation).
     this.getRouter().navTo(Scope.KioskHub);
+  }
+
+  private _onRouteMatched(event: Router$RouteMatchedEvent): void {
+    this._setKeyboardRouteActive(event.getParameter("name") === Scope.KioskDialog);
+  }
+
+  private _setKeyboardRouteActive(active: boolean): void {
+    this._routeActive = active;
+    // SAFETY: KioskDialog.view.xml declares dialogDockedKeyboard as a ui5.kiosk.KioskKeyboard.
+    const keyboard = this.byId("dialogDockedKeyboard") as KioskKeyboard | undefined;
+    if (!keyboard) return;
+
+    if (active) {
+      keyboard.setAutoShow(true);
+      return;
+    }
+
+    keyboard.close();
+    keyboard.setAutoShow(false);
   }
 }

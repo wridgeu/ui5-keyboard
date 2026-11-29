@@ -1,4 +1,5 @@
 import MessageToast from "sap/m/MessageToast";
+import type { Router$RouteMatchedEvent } from "sap/ui/core/routing/Router";
 import { Scope } from "../constants";
 import BaseController from "./BaseController";
 import type HotkeyManager from "ui5/hotkeys/HotkeyManager";
@@ -8,8 +9,7 @@ import type { HotkeyRegistrationHandle } from "ui5/hotkeys/types";
 import { ConflictBehavior } from "ui5/hotkeys/library";
 
 /**
- * Detail view controller - demonstrates same-key-different-scope pattern.
- * F5 fires a different handler here vs Main, resolved by the scope system.
+ * Detail view controller - demonstrates route-scoped hotkeys and HotkeyRecorder.
  *
  * No scope management code needed - `enableRouterIntegration()` in
  * the Component handles it.
@@ -26,6 +26,7 @@ export default class Detail extends BaseController {
     this._manager = this.getTypedComponent().getHotkeyManager();
     this._hotkeys = this._manager.createGroup();
     const stateModel = this.getStateModel();
+    this.getRouter().attachRouteMatched(this._onRouteMatched, this);
 
     // Scope "detail" matches the route name - auto-activated by router integration
     this._hotkeys.register(
@@ -99,9 +100,21 @@ export default class Detail extends BaseController {
   }
 
   override onExit(): void {
-    this._destroyRecorder();
+    this.getRouter().detachRouteMatched(this._onRouteMatched, this);
+    this._stopActiveRecording();
     // destroyAll() unregisters every handle in the group, including _dynamicHandle
     this._hotkeys.destroyAll();
+  }
+
+  private _onRouteMatched(event: Router$RouteMatchedEvent): void {
+    if (event.getParameter("name") !== Scope.Detail) {
+      this._stopActiveRecording();
+    }
+  }
+
+  private _stopActiveRecording(): void {
+    this._destroyRecorder();
+    this.getStateModel().setProperty("/isRecording", false);
   }
 
   private _unregisterDynamic(): void {
@@ -119,6 +132,7 @@ export default class Detail extends BaseController {
   }
 
   private _navBack(): void {
+    this._stopActiveRecording();
     this.getRouter().navTo(Scope.HotkeysHub);
   }
 }

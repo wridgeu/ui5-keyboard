@@ -14,10 +14,10 @@
                 type="Information"
                 showIcon="true"
                 class="sapUiSmallMarginBottom" />
-            <HBox width="100%" gap="1rem" class="sapUiSmallMarginBottom">
+            <HBox width="100%" wrap="Wrap" gap="1rem" class="sapUiSmallMarginBottom">
                 <Panel headerText="Keyboard Controls">
                     <layoutData>
-                        <FlexItemData growFactor="1" baseSize="0" />
+                        <FlexItemData growFactor="1" baseSize="18rem" />
                     </layoutData>
                     <VBox class="sapUiSmallMargin">
                         <HBox wrap="Wrap">
@@ -59,7 +59,7 @@
                 </Panel>
                 <VBox>
                     <layoutData>
-                        <FlexItemData growFactor="1" baseSize="0" />
+                        <FlexItemData growFactor="1" baseSize="18rem" />
                     </layoutData>
                     <Panel headerText="Target Input" class="sapUiSmallMarginBottom">
                         <VBox class="sapUiSmallMargin">
