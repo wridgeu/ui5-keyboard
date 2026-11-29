@@ -116,7 +116,7 @@ export default class HotkeyMatcher {
       }
 
       if (!resolved || !pathSet.has(resolved)) {
-        if (resolved && skipInfo && matchesKeyboardEvent(event, reg.parsedHotkey)) {
+        if (resolved && resolved.isConnected && skipInfo && matchesKeyboardEvent(event, reg.parsedHotkey)) {
           recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg, this._toRegistrationInfo);
         }
         continue;

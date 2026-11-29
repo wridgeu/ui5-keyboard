@@ -720,6 +720,18 @@ QUnit.test("Callback target: inner callback target beats outer static and outer 
   assert.deepEqual(calls, ["inner-callback"], "Innermost callback target wins over outer targets");
 });
 
+QUnit.test("Callback target: detached element does not record TargetMismatch", (assert) => {
+  const detached = document.createElement("div");
+  const reasons: string[] = [];
+  manager.setUnhandledHandler((ctx) => {
+    reasons.push(ctx.reason);
+  });
+  manager.register("F5", () => {}, { target: () => detached });
+
+  fireKey("F5");
+  assert.deepEqual(reasons, ["no_match"], "Detached callback target reports no_match instead of target_mismatch");
+});
+
 QUnit.test("AltGraph key press is ignored as a modifier on Linux", (assert) => {
   const linuxManager = createHotkeyManager(Platform.Linux);
   const unhandled: string[] = [];
