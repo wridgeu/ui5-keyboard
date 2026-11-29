@@ -5,6 +5,8 @@ import { isFKeyDispatch } from "./fkey-controller.js";
 export interface PhysicalKeyHighlightHost {
   /** Live shadow root accessor (read at event time, never snapshotted). */
   getShadowRoot(): ShadowRoot | null;
+  /** Whether the host keyboard is currently disabled. */
+  isDisabled(): boolean;
   /**
    * Records the currently highlighted data-key (lowercased) or `null`. Kept on
    * the host because the JSX template binds the highlight class from it.
@@ -49,7 +51,7 @@ export class PhysicalKeyHighlightController {
   ) {}
 
   private _onPhysicalKey(ev: KeyboardEvent, down: boolean): void {
-    if (isFKeyDispatch(ev)) return;
+    if (this._host.isDisabled() || isFKeyDispatch(ev)) return;
     this._highlightKey(ev.key, down);
 
     this._host.syncShiftFromPhysical(ev.shiftKey, ev.getModifierState("CapsLock"));
@@ -72,13 +74,16 @@ export class PhysicalKeyHighlightController {
     if (pressed) {
       const selector = `${KIOSK_KEYBOARD_DOM.selectors.keyByValue(dataKey)}, ${KIOSK_KEYBOARD_DOM.selectors.keyByShiftValue(physicalKey)}`;
       const el = this._host.getShadowRoot()?.querySelector<HTMLElement>(selector);
-      if (el) el.classList.add(KIOSK_KEYBOARD_DOM.classes.keyHighlight);
+      if (el) {
+        el.classList.add(KIOSK_KEYBOARD_DOM.classes.keyHighlight);
+        // Record the matched keycap's base data-key so re-renders preserve shifted-symbol highlights.
+        this._host.setHighlightedKey((el.dataset.key ?? dataKey).toLowerCase());
+      } else {
+        this._host.setHighlightedKey(null);
+      }
     } else {
       this.clearHighlight();
     }
-
-    // Track state so it persists across re-renders (lowercased for template comparison)
-    this._host.setHighlightedKey(pressed ? dataKey.toLowerCase() : null);
   }
 
   clearHighlight(): void {
@@ -95,6 +100,7 @@ export class PhysicalKeyHighlightController {
 
     this._abort?.abort();
     this._abort = null;
+    this.clearHighlight();
     this._target = target;
 
     if (target) {

@@ -208,4 +208,86 @@ describe("connect lifecycle", () => {
 
     expect(kb.getActiveTargetElement(), "custom target resolver survived reparenting").to.equal(input);
   });
+
+  it("calling setTargetElement while detached does not attach physical-key listeners to the input", async () => {
+    const host = container();
+    const input = document.createElement("input");
+    host.append(input);
+
+    const kb = makeKeyboard();
+    // Detached: never appended to DOM
+    kb.setTargetElement(input);
+
+    // Physical keydown on the input must not leave highlight state on the detached element
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    expect((kb as unknown as { _highlightedKey: string | null })._highlightedKey).to.equal(null);
+  });
+
+  it("clears physical-key highlight on target switch and preserves shifted-symbol highlight across re-render", async () => {
+    const host = container();
+    const input1 = document.createElement("input");
+    const input2 = document.createElement("input");
+    const kb = makeKeyboard();
+    host.append(input1, input2, kb);
+    await nextRender();
+
+    kb.setTargetElement(input1);
+    input1.dispatchEvent(new KeyboardEvent("keydown", { key: "!", shiftKey: true, bubbles: true }));
+    await nextRender();
+
+    const oneKey = kb.shadowRoot!.querySelector<HTMLElement>('[data-key="1"]')!;
+    expect(
+      oneKey.classList.contains("kiosk-key--highlight"),
+      "shifted symbol ! keeps highlight on 1 key after re-render",
+    ).to.equal(true);
+
+    // Switch target while key is still held (no keyup on input1)
+    kb.setTargetElement(input2);
+    await nextRender();
+    expect(oneKey.classList.contains("kiosk-key--highlight"), "highlight cleared on target switch").to.equal(false);
+  });
+
+  it("resolves controls ID within enclosing ShadowRoot when shadow-hosted", async () => {
+    const wrapper = document.createElement("div");
+    const shadow = wrapper.attachShadow({ mode: "open" });
+    const shadowInput = document.createElement("input");
+    shadowInput.id = "shadow-scoped-input";
+    const kb = makeKeyboard();
+    kb.controls = "shadow-scoped-input";
+    shadow.append(shadowInput, kb);
+    container().append(wrapper);
+    await nextRender();
+
+    expect(kb.getActiveTargetElement()).to.equal(shadowInput);
+  });
+
+  it("close() commits active ko-hangul composition", async () => {
+    const host = container();
+    const input = document.createElement("input");
+    const kb = makeKeyboard();
+    kb.mobileKeyboard = "Custom";
+    kb.docked = true;
+    kb.layout = "ko-hangul";
+    host.append(input, kb);
+    await nextRender();
+
+    kb.setTargetElement(input);
+    kb.show();
+    await settle();
+
+    let compEnded = false;
+    input.addEventListener("compositionend", () => {
+      compEnded = true;
+    });
+
+    const hKey = kb.shadowRoot!.querySelector<HTMLElement>('[data-key="ㅎ"]')!;
+    const aKey = kb.shadowRoot!.querySelector<HTMLElement>('[data-key="ㅏ"]')!;
+    hKey.click();
+    aKey.click();
+    expect(input.value).to.equal("하");
+
+    kb.close();
+    expect(compEnded, "close() commits active composition and fires compositionend").to.equal(true);
+    expect(input.value).to.equal("하");
+  });
 });

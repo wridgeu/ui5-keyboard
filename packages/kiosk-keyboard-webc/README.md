@@ -988,7 +988,7 @@ document.body.appendChild(el);
 
 The `handleKey` method receives:
 
-- `key`: the raw key value from the layout definition (e.g., `"a"`, `"{backspace}"`, `"{enter}"`)
+- `key`: the shift-resolved character for character keys (e.g., `"a"`, `"A"`, `"ㄲ"`, `"ぁ"`), or the raw action token for action keys (`"{backspace}"`, `"{enter}"`)
 - `target`: the input element the keyboard is typing into
 
 When `handleKey` returns `true`, the keyboard skips its default text insertion, backspace, and enter handling. The factory takes no arguments, so close over the element, as above, and edit through its `insertText()` and `deleteBackward()`, which keep `maxlength`, the browser undo stack and one `input` event per edit; assigning `target.value` skips all three. Replacing the character before the caret takes a `deleteBackward()` and an `insertText()`, so the target sees two edits.

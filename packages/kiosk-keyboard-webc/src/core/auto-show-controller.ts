@@ -1,4 +1,5 @@
 import { detectKeyboardType } from "./keyboard-type-detector.js";
+import { composedContains, getDeepActiveElement, getElementByIdInScope } from "./dom-utils.js";
 import { NativeInputModeSuppression } from "./native-inputmode-suppression.js";
 import type { KeyboardType } from "../types.js";
 
@@ -131,9 +132,12 @@ export class AutoShowController {
   private _resolveAutoShowTarget(e: FocusEvent): HTMLInputElement | HTMLTextAreaElement | null {
     if (this._host.disabled || !this._host.docked || !this._host.autoShow) return null;
 
-    const target = e.target;
-    if (!(target instanceof HTMLElement)) return null;
-    if (this._host.shadowRoot?.contains(target) || this._host.contains(target)) return null;
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    if (path.includes(this._host)) return null;
+    const deepest = path.find((n): n is HTMLElement => n instanceof HTMLElement) ?? null;
+    const target = deepest ?? (e.target instanceof HTMLElement ? e.target : null);
+    if (!target) return null;
+    if (path.length === 0 && composedContains(this._host, target)) return null;
 
     const inputEl = this._bridge.resolveInputFrom(target);
     if (!inputEl) return null;
@@ -164,9 +168,9 @@ export class AutoShowController {
     this._deferredCloseId = requestAnimationFrame(() => {
       this._deferredCloseId = null;
       if (!this._host.isConnected) return;
-      const active = document.activeElement;
+      const active = getDeepActiveElement();
 
-      if (active && (this._host.shadowRoot?.contains(active) || this._host.contains(active))) return;
+      if (composedContains(this._host, active)) return;
       if (active instanceof HTMLElement) {
         const inputEl = this._bridge.resolveInputFrom(active);
         if (inputEl && !this._isTargetOfOther(inputEl)) {
@@ -191,7 +195,7 @@ export class AutoShowController {
       // peer's active target is only set once one of them takes focus, so before
       // that the list is the only statement of ownership there is.
       for (const id of peer._bridge.getControlsList()) {
-        const el = document.getElementById(id);
+        const el = getElementByIdInScope(peer._host, id);
         if (!el) continue;
         if (el === inputEl || peer._bridge.resolveInputFrom(el) === inputEl) return true;
       }
@@ -235,7 +239,9 @@ export class AutoShowController {
         const sepIdx = domId.lastIndexOf("--");
         if (sepIdx !== -1 && ids.includes(domId.slice(sepIdx + 2))) return true;
       }
-      current = current.parentElement;
+      const root = current.getRootNode();
+      current =
+        current.parentElement ?? (root instanceof ShadowRoot && root.host instanceof HTMLElement ? root.host : null);
     }
     return false;
   }

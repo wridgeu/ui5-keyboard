@@ -29,9 +29,74 @@ export function keyElementId(controlId: string, row: number, col: number): strin
   return `${controlId}-key-${row}-${col}`;
 }
 
-/** Type guard: returns true if the value is an HTMLInputElement or HTMLTextAreaElement. */
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
+
+/** Type guard: returns true if the value is a text-editable HTMLInputElement or HTMLTextAreaElement. */
 function isInputOrTextarea(el: EventTarget | null | undefined): el is HTMLInputElement | HTMLTextAreaElement {
-  return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    return !NON_TEXT_INPUT_TYPES.has((el.type || "text").toLowerCase());
+  }
+  return false;
+}
+
+/** Returns the deepest focused element, descending through open shadow roots. */
+export function getDeepActiveElement(): Element | null {
+  let active: Element | null = document.activeElement;
+  while (active?.shadowRoot?.activeElement) {
+    active = active.shadowRoot.activeElement;
+  }
+  return active;
+}
+
+/**
+ * Shadow-crossing equivalent of `Node.prototype.contains`.
+ *
+ * Returns true if `node` is `container`, a light-DOM descendant of `container`,
+ * inside `container.shadowRoot`, or inside any nested shadow tree beneath it
+ * (e.g. a `<ui5-button>`'s inner `<button>` inside the variant popover).
+ * Jumps one shadow boundary per step via `getRootNode()` rather than walking
+ * every `parentNode`, so cost is O(shadow depth).
+ */
+export function composedContains(container: Node | null | undefined, node: Node | null): boolean {
+  if (!container || !node) return false;
+  let current: Node | null = node;
+  while (current) {
+    if (
+      current === container ||
+      container.contains(current) ||
+      (container instanceof Element && container.shadowRoot?.contains(current))
+    ) {
+      return true;
+    }
+    const root = current.getRootNode();
+    current = root instanceof ShadowRoot ? root.host : null;
+  }
+  return false;
+}
+
+/**
+ * Resolves an element by ID within `host`'s tree scope (its enclosing `ShadowRoot`
+ * when shadow-hosted) before falling back to `document.getElementById`.
+ */
+export function getElementByIdInScope(host: Node, id: string): HTMLElement | null {
+  const root = host.getRootNode();
+  if (root instanceof ShadowRoot) {
+    const scoped = root.getElementById(id);
+    if (scoped) return scoped;
+  }
+  return document.getElementById(id);
 }
 
 /**
@@ -56,18 +121,20 @@ function resolveInputOrTextarea(
     return null;
   }
 
-  // Check light DOM children
-  const lightDom = el.querySelector("input,textarea");
-  if (isInputOrTextarea(lightDom)) {
-    return lightDom;
+  // Check light DOM children, skipping non-textual inputs (hidden, checkbox, etc.)
+  for (const candidate of el.querySelectorAll("input,textarea")) {
+    if (isInputOrTextarea(candidate)) {
+      return candidate;
+    }
   }
 
   // Check shadow DOM - direct native input/textarea first, then recurse into nested web components
   const shadow = el.shadowRoot;
   if (shadow) {
-    const shadowInput = shadow.querySelector("input,textarea");
-    if (isInputOrTextarea(shadowInput)) {
-      return shadowInput;
+    for (const candidate of shadow.querySelectorAll("input,textarea")) {
+      if (isInputOrTextarea(candidate)) {
+        return candidate;
+      }
     }
 
     // Recurse into nested custom elements (e.g. ui5-step-input wraps ui5-input)

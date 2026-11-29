@@ -1,5 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
-import { classifyRow, keyPart, keyPositionOf, resolveWithCustomResolver } from "../../src/core/dom-utils.js";
+import {
+  classifyRow,
+  composedContains,
+  getElementByIdInScope,
+  keyPart,
+  keyPositionOf,
+  resolveWithCustomResolver,
+} from "../../src/core/dom-utils.js";
 import { KIOSK_KEYBOARD_DOM as DOM } from "../../src/core/dom-contract.js";
 import { parseKeyAction } from "../../src/core/key-token.js";
 import { getRegisteredLayoutNames } from "../../src/core/layout-registry.js";
@@ -309,5 +316,65 @@ describe("declared CSS parts", () => {
     for (const part of DOM.parts) {
       expect(part, `part "${part}" is a valid ident`).toMatch(/^[a-z][a-z0-9-]*$/);
     }
+  });
+});
+
+describe("non-textual input exclusion", () => {
+  for (const type of ["checkbox", "radio", "range", "file", "color", "submit", "button", "hidden"]) {
+    it(`rejects <input type="${type}"> as an editable target`, () => {
+      const input = document.createElement("input");
+      input.type = type;
+      expect(resolveWithCustomResolver(input, null)).toBeNull();
+    });
+  }
+
+  it("skips a leading hidden/checkbox input inside a wrapper and resolves the text input", () => {
+    const wrapper = document.createElement("div");
+    const hidden = document.createElement("input");
+    hidden.type = "hidden";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    const text = document.createElement("input");
+    text.type = "text";
+    wrapper.append(hidden, checkbox, text);
+
+    expect(resolveWithCustomResolver(wrapper, null)).toBe(text);
+  });
+});
+
+describe("composedContains", () => {
+  it("matches self, light-DOM children, direct shadow children, and doubly-nested shadow children", () => {
+    const outer = document.createElement("div");
+    const outerShadow = outer.attachShadow({ mode: "open" });
+    const lightChild = document.createElement("span");
+    outer.appendChild(lightChild);
+
+    const innerHost = document.createElement("div");
+    const innerShadow = innerHost.attachShadow({ mode: "open" });
+    const deepButton = document.createElement("button");
+    innerShadow.appendChild(deepButton);
+    outerShadow.appendChild(innerHost);
+
+    const outside = document.createElement("div");
+
+    expect(composedContains(outer, outer)).toBe(true);
+    expect(composedContains(outer, lightChild)).toBe(true);
+    expect(composedContains(outer, innerHost)).toBe(true);
+    expect(composedContains(outer, deepButton)).toBe(true);
+    expect(composedContains(outer, outside)).toBe(false);
+    expect(composedContains(outer, null)).toBe(false);
+  });
+});
+
+describe("getElementByIdInScope", () => {
+  it("prefers a sibling inside the host's enclosing ShadowRoot over document", () => {
+    const wrapper = document.createElement("div");
+    const shadow = wrapper.attachShadow({ mode: "open" });
+    const shadowTarget = document.createElement("input");
+    shadowTarget.id = "scoped-id";
+    const host = document.createElement("div");
+    shadow.append(shadowTarget, host);
+
+    expect(getElementByIdInScope(host, "scoped-id")).toBe(shadowTarget);
   });
 });

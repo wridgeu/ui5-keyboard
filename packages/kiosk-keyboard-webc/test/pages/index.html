@@ -340,7 +340,7 @@
               (QWERTY). The <code>data-keyboard-type="Numpad"</code>
               attribute provides a framework-agnostic override that crosses shadow DOM boundaries.
             </p>
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px">
               <div
                 class="input-group"
                 style="border: 1px dashed var(--border-color); padding: 10px; border-radius: 6px"
@@ -675,8 +675,8 @@
               layout that names a <code>compact</code> counterpart yields to it while the keyboard is too narrow to seat
               its rows, and takes it back when the room returns. Drag the handle in the bottom-right corner of the box
               below past 22rem (352px) to watch <code>ja-kana</code> hand over to <code>ja-kana-compact</code>. The swap
-              fires <code>layout-change</code> with <code>autoDetected: true</code>; a layout you ask for still wins and
-              is re-tiered from there.
+              fires <code>layout-change</code> with <code>reason: "width"</code>; a layout you ask for still wins and is
+              re-tiered from there.
             </p>
             <div class="input-group">
               <ui5-label for="compact-input" show-colon>Kana input</ui5-label>

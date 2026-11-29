@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { AutoShowController } from "../../src/core/auto-show-controller.js";
+import { resolveWithCustomResolver } from "../../src/core/dom-utils.js";
 import { NativeInputModeSuppression } from "../../src/core/native-inputmode-suppression.js";
 import type { AutoShowBridge, AutoShowHost } from "../../src/core/auto-show-controller.js";
 
@@ -196,5 +197,37 @@ describe("AutoShowController auto-type detection vs. inputmode suppression", () 
 
     expect(input.getAttribute("inputmode"), "a closed keyboard has stamped nothing").toBe("numeric");
     expect(bridge.setKeyboardTypeInternal).toHaveBeenCalledWith("Numpad");
+  });
+
+  it("targets the focused input inside a multi-input shadow host via composedPath()", () => {
+    bridge.resolveInputFrom = (el) => resolveWithCustomResolver(el, null);
+    const shadowHost = document.createElement("div");
+    const shadow = shadowHost.attachShadow({ mode: "open" });
+    const first = document.createElement("input");
+    const second = document.createElement("input");
+    shadow.append(first, second);
+    document.body.appendChild(shadowHost);
+
+    try {
+      second.dispatchEvent(new FocusEvent("focusin", { bubbles: true, composed: true }));
+      expect(bridge.retarget).toHaveBeenCalledWith(second, "autoShow");
+    } finally {
+      shadowHost.remove();
+    }
+  });
+
+  it("ignores focusin on a checkbox input", () => {
+    bridge.resolveInputFrom = (el) => resolveWithCustomResolver(el, null);
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    document.body.appendChild(checkbox);
+
+    try {
+      checkbox.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+      expect(bridge.retarget).not.toHaveBeenCalled();
+      expect(bridge.show).not.toHaveBeenCalled();
+    } finally {
+      checkbox.remove();
+    }
   });
 });

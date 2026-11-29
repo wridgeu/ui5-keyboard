@@ -13,7 +13,7 @@ import type { ChangeInfo } from "@ui5/webcomponents-base/dist/UI5Element.js";
 import type { PropertyValue } from "@ui5/webcomponents-base/dist/UI5ElementMetadata.js";
 
 import { ShiftState } from "./core/shift-state.js";
-import { resolveWithCustomResolver, keyPositionOf, type KeyPosition } from "./core/dom-utils.js";
+import { getElementByIdInScope, resolveWithCustomResolver, keyPositionOf, type KeyPosition } from "./core/dom-utils.js";
 import { insertText, handleBackspace } from "./core/input-operations.js";
 import {
   getLayoutOrDefault,
@@ -499,11 +499,14 @@ class KioskKeyboard extends UI5Element {
   @property({ type: Boolean })
   set disabled(value: boolean) {
     this._disabledValue = value;
-    // The accent popup is part of the keyboard's surface, and it renders into the
-    // top layer where the disabled styling does not reach it. Left open its
-    // options still commit, so the disable closes it. A hold armed but not yet
-    // fired is left alone: `_resolveVariantOpenState` refuses it at fire time.
-    if (value && this._variantPopup) this._variantGesture.close();
+    if (value) {
+      this._physicalKeyHighlight.clearHighlight();
+      // The accent popup is part of the keyboard's surface, and it renders into the
+      // top layer where the disabled styling does not reach it. Left open its
+      // options still commit, so the disable closes it. A hold armed but not yet
+      // fired is left alone: `_resolveVariantOpenState` refuses it at fire time.
+      if (this._variantPopup) this._variantGesture.close();
+    }
   }
 
   get disabled(): boolean {
@@ -668,9 +671,10 @@ class KioskKeyboard extends UI5Element {
 
   /**
    * Open accent-variant popup state, or `null` when closed. Assigning a new
-   * object opens/refreshes the popup (rAF-batched re-render renders the
-   * toolbar JSX); `null` closes it. Roving navigation mutates `activeIndex` in
-   * place so a move does not tear down and re-show the popover.
+   * object opens or refreshes the popup (rAF-batched re-render renders the
+   * toolbar JSX); `null` closes it. Roving navigation assigns a shallow copy
+   * with the updated `activeIndex` so the toolbar re-renders without tearing
+   * down the open popover.
    */
   @property({ type: Object, noAttribute: true })
   _variantPopup: VariantPopupState | null = null;
@@ -794,6 +798,7 @@ class KioskKeyboard extends UI5Element {
   private readonly _physicalKeyHighlight = new PhysicalKeyHighlightController(
     {
       getShadowRoot: () => this.shadowRoot,
+      isDisabled: () => this.disabled,
       setHighlightedKey: (value) => {
         this._highlightedKey = value;
       },
@@ -1060,6 +1065,7 @@ class KioskKeyboard extends UI5Element {
 
     this._autoShow.unregister();
 
+    this._keyGridNav.onFocusOut();
     this._keyGridNav.setLastFocusedKey(null);
     this._restoreKeyFocus = false;
   }
@@ -1193,6 +1199,7 @@ class KioskKeyboard extends UI5Element {
 
   /** Executes the close side effects. Called from the `open` setter. */
   private _performClose(): void {
+    this._endComposition("commit");
     this._cancelPress();
     const activeElement = this._targetElement;
     this._inputModeSuppression.restore();
@@ -1551,7 +1558,9 @@ class KioskKeyboard extends UI5Element {
     // round-tripping through `{shift}`: the physical-modifier sync in
     // `PhysicalKeyHighlightController` listens on the target input, so it never
     // runs while focus sits on a keycap.
-    const shifted = this._shifted || (e instanceof MouseEvent && e.shiftKey);
+    const transientShift = e instanceof MouseEvent && e.shiftKey;
+    const shifted = this._shifted || transientShift;
+    const capsOnly = this._capsLock && !transientShift;
 
     // Any other key press while the popup is open dismisses it (its options live
     // in the ui5-popover, so a key press is always "outside"), then proceeds so
@@ -1560,7 +1569,7 @@ class KioskKeyboard extends UI5Element {
     if (this._variantPopup) this._variantGesture.close();
 
     const action = parseKeyAction(value);
-    this._performKeyAction(action, keyEl, value, shifted);
+    this._performKeyAction(action, keyEl, value, shifted, capsOnly);
 
     // Whether the key spends a one-shot Shift depends on the key alone (spendsOneShotShift).
     if (spendsOneShotShift(action.kind)) this._autoReleaseShift();
@@ -1572,7 +1581,13 @@ class KioskKeyboard extends UI5Element {
    * @param shifted The Shift the activation carried - the latched state, or the
    *   modifier held on the activating click or keystroke.
    */
-  private _performKeyAction(action: KeyAction, keyEl: HTMLElement, value: string, shifted: boolean): void {
+  private _performKeyAction(
+    action: KeyAction,
+    keyEl: HTMLElement,
+    value: string,
+    shifted: boolean,
+    capsOnly: boolean,
+  ): void {
     const shiftValue = keyEl.dataset.shiftValue;
 
     // Layout, F-key, and Shift each fire their own key-press and return early.
@@ -1600,8 +1615,7 @@ class KioskKeyboard extends UI5Element {
     // `undefined` for keys that insert nothing (actions and unknown tokens). A
     // lone "{"/"}" matches only one end, so it stays a literal character.
     // Its Shift/Caps form when shifted (incl. CapsLock ß -> ẞ), else the base value.
-    const char =
-      action.kind === "char" ? (shifted ? shiftedGlyph(value, shiftValue, this._capsLock) : value) : undefined;
+    const char = action.kind === "char" ? (shifted ? shiftedGlyph(value, shiftValue, capsOnly) : value) : undefined;
 
     const allowed = this.fireDecoratorEvent("key-press", { key: value, shiftKey: shifted, char });
     if (!allowed) return;
@@ -1931,6 +1945,7 @@ class KioskKeyboard extends UI5Element {
    * that is without a new explicit target.
    */
   private _syncTargetBindings(): void {
+    if (!this._session) return;
     if (this._openValue) {
       this._inputModeSuppression.restore();
       this._inputModeSuppression.suppress();
@@ -1989,7 +2004,7 @@ class KioskKeyboard extends UI5Element {
     if (this._targetElement?.isConnected) return this._targetElement;
     const ids = this._controlsList;
     if (ids.length === 1) {
-      const el = document.getElementById(ids[0]!);
+      const el = getElementByIdInScope(this, ids[0]!);
       if (!el) return null;
       return this._resolveInputFrom(el);
     }
