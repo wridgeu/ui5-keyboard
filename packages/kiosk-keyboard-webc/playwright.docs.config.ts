@@ -1,8 +1,8 @@
 import { defineConfig } from "@playwright/test";
 
 /**
- * Config for generating the README images (docs/kiosk-webc/images and
- * docs/shared/images) on demand via `npm run test:e2e:docs`. Kept separate from
+ * Config for generating the README images (docs/images) on demand via
+ * `npm run test:e2e:docs`. Kept separate from
  * the regression config because it writes doc assets rather than comparing
  * snapshots: the scale factor and the text-rendering flag below would invalidate
  * every committed visual baseline if the two runs shared them.

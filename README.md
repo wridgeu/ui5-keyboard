@@ -4,6 +4,15 @@
 A keyboard mono-repo for the web: declarative <strong>hotkeys</strong> and an on-screen <strong>virtual keyboard</strong>, shipped both as SAPUI5/OpenUI5 TypeScript libraries and as a framework-agnostic Web Component.
 </p>
 
+<p align="center">
+  <a href="#packages">Packages</a> ·
+  <a href="#live-demo">Live Demo</a> ·
+  <a href="#kiosk-keyboard-theme-preview">Theme Preview</a> ·
+  <a href="#getting-started">Getting Started</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#documentation">Documentation</a>
+</p>
+
 This repository bundles two complementary capabilities (keyboard shortcut management and a touch-friendly virtual keyboard) packaged for different runtimes. It is an npm-workspaces mono-repo: two UI5-native libraries, a standalone Web Component variant of the virtual keyboard, and a demo app that exercises all of them. Pick the package that matches your stack; each is independently consumable and versioned.
 
 > [!CAUTION]
@@ -11,12 +20,12 @@ This repository bundles two complementary capabilities (keyboard shortcut manage
 
 ## Packages
 
-| Package                                                 | Description                                                                                                       |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| [`ui5-lib-hotkeys`](./packages/hotkeys)                 | Declarative keyboard shortcut management: scopes, multi-key sequences, cross-platform modifiers, hotkey recording |
-| [`ui5-lib-kiosk-keyboard`](./packages/kiosk-keyboard)   | On-screen virtual keyboard UI5 control: SAP theming, multiple layouts, docked/auto-show mode, touch support       |
-| [`kiosk-keyboard-webc`](./packages/kiosk-keyboard-webc) | Native web component variant of the kiosk keyboard: framework-agnostic, built on UI5 Web Components               |
-| [`demo-hotkeys-app`](./packages/demo-app)               | Demo application showcasing all libraries                                                                         |
+| Package                                                           | Runtime / Stack         | Description                                                                                                       |
+| ----------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| [`ui5-lib-hotkeys`](./packages/hotkeys/README.md)                 | SAPUI5 / OpenUI5        | Declarative keyboard shortcut management: scopes, multi-key sequences, cross-platform modifiers, hotkey recording |
+| [`ui5-lib-kiosk-keyboard`](./packages/kiosk-keyboard/README.md)   | SAPUI5 / OpenUI5        | On-screen virtual keyboard UI5 control: SAP theming, multiple layouts, docked/auto-show mode, touch support       |
+| [`kiosk-keyboard-webc`](./packages/kiosk-keyboard-webc/README.md) | Any framework / Vanilla | Native Web Component variant of the kiosk keyboard, built on UI5 Web Components                                   |
+| [`demo-hotkeys-app`](./packages/demo-app/README.md)               | SAPUI5 / OpenUI5 + WebC | Demo application showcasing all libraries                                                                         |
 
 ## Live Demo
 
@@ -26,23 +35,23 @@ This repository bundles two complementary capabilities (keyboard shortcut manage
 
 ## Kiosk Keyboard Theme Preview
 
-Full-size inline keyboard:
+Full-size inline keyboard across all four SAP Horizon themes:
 
-| `sap_horizon`                                                                                                                 | `sap_horizon_dark`                                                                                                                      |
-| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src="./docs/kiosk/images/kiosk-inline-wide-sap_horizon.png" alt="Inline wide kiosk keyboard in sap_horizon" width="400"> | <img src="./docs/kiosk/images/kiosk-inline-wide-sap_horizon_dark.png" alt="Inline wide kiosk keyboard in sap_horizon_dark" width="400"> |
+| `sap_horizon`                                                                                                           | `sap_horizon_dark`                                                                                                                |
+| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="./docs/images/kiosk-inline-wide-sap_horizon.png" alt="Inline wide kiosk keyboard in sap_horizon" width="400"> | <img src="./docs/images/kiosk-inline-wide-sap_horizon_dark.png" alt="Inline wide kiosk keyboard in sap_horizon_dark" width="400"> |
 
-| `sap_horizon_hcb`                                                                                                                     | `sap_horizon_hcw`                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src="./docs/kiosk/images/kiosk-inline-wide-sap_horizon_hcb.png" alt="Inline wide kiosk keyboard in sap_horizon_hcb" width="400"> | <img src="./docs/kiosk/images/kiosk-inline-wide-sap_horizon_hcw.png" alt="Inline wide kiosk keyboard in sap_horizon_hcw" width="400"> |
+| `sap_horizon_hcb`                                                                                                               | `sap_horizon_hcw`                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="./docs/images/kiosk-inline-wide-sap_horizon_hcb.png" alt="Inline wide kiosk keyboard in sap_horizon_hcb" width="400"> | <img src="./docs/images/kiosk-inline-wide-sap_horizon_hcw.png" alt="Inline wide kiosk keyboard in sap_horizon_hcw" width="400"> |
 
 ## Getting Started
 
-For full API details, see each package's README:
+For full API details, configuration options, and troubleshooting, see each package's README:
 
-- **[ui5-lib-hotkeys README](./packages/hotkeys/README.md)**
-- **[ui5-lib-kiosk-keyboard README](./packages/kiosk-keyboard/README.md)**
-- **[kiosk-keyboard-webc README](./packages/kiosk-keyboard-webc/README.md)**
+- **[`ui5-lib-hotkeys` README](./packages/hotkeys/README.md)**
+- **[`ui5-lib-kiosk-keyboard` README](./packages/kiosk-keyboard/README.md)**
+- **[`kiosk-keyboard-webc` README](./packages/kiosk-keyboard-webc/README.md)**
 
 ### Consumption Modes (UI5 Libraries)
 
@@ -51,7 +60,7 @@ Both UI5-native libraries (`ui5-lib-hotkeys` and `ui5-lib-kiosk-keyboard`) ship:
 - the source UI5 project (`src/`, `ui5.yaml`) for source-first UI5 Tooling consumption
 - prebuilt `dist/resources/...` artifacts, typings, and `dist/.ui5/build-manifest.json` for direct dist serving and tooling reuse
 
-That enables three app-side consumption modes, no project shim required:
+That enables three app-side consumption modes, with no project shim required:
 
 1. **Installed package + UI5 Tooling** (default, recommended). Resolve the library from `node_modules`. Add the UI5 project name (`ui5.hotkeys`, `ui5.kiosk`) to `builder.settings.includeDependency` if your build should copy the resources into `dist/`; for CDN-bootstrapped static deploys, map the namespaces via `data-sap-ui-resource-roots`.
 2. **Source package + UI5 Tooling transpilation** (monorepos, local dev). Enable `ui5-tooling-transpile` with `transpileDependencies: true` in both the build task and the dev-server middleware.
@@ -59,7 +68,7 @@ That enables three app-side consumption modes, no project shim required:
 
 Per-package `ui5.yaml`, CDN, and middleware snippets are in the package READMEs ([hotkeys](./packages/hotkeys/README.md), [kiosk-keyboard](./packages/kiosk-keyboard/README.md)). Neither library needs CSP exceptions (no `eval`, inline script, or remote connections); under a strict Content-Security-Policy, self-hosting the copied `resources/` avoids any cross-origin `script-src` allowance.
 
-In all three modes, keep the custom library declarations in your app `manifest.json`:
+In all three modes, declare the custom libraries in your app `manifest.json`:
 
 ```json
 {
@@ -140,7 +149,7 @@ npm install kiosk-keyboard-webc
 <kiosk-keyboard layout="qwerty" controls="my-input"></kiosk-keyboard>
 ```
 
-See the [kiosk-keyboard-webc README](./packages/kiosk-keyboard-webc/README.md) for the detailed consumption modes, UI5 integration notes, API reference, attributes, events, and custom layout examples.
+See the [`kiosk-keyboard-webc` README](./packages/kiosk-keyboard-webc/README.md) for detailed consumption modes, UI5 integration notes, API reference, attributes, events, and custom layout examples.
 
 ## Using Hotkeys and the UI5 Kiosk Keyboard Together
 
@@ -166,15 +175,15 @@ onInit(): void {
 
 Both UI5 libraries use standard UI5 lifecycle management (`destroy()`) and coexist on the same page without conflicts. Whether a virtual key tap can reach a hotkey depends on `fKeyMode`:
 
-- **`Virtual`** (the default): the keyboard fires its own `keyPress` event and no native `keydown`, so taps never trigger hotkeys registered via HotkeyManager.
-- **`Native`**: F-key taps dispatch a real bubbling, cancelable `keydown`, and HotkeyManager does not filter on `isTrusted`, so a matching hotkey can run. Whether it does is then up to `ignoreInputs` - under the default `"auto"`, a single-key or Alt/Shift-only hotkey is suppressed while the focused target is editable.
+- **`Virtual`** (the default): the keyboard fires its own `keyPress` event and no native `keydown`, so taps never trigger hotkeys registered via `HotkeyManager`.
+- **`Native`**: F-key taps dispatch a real bubbling, cancelable `keydown`, and `HotkeyManager` does not filter on `isTrusted`, so a matching hotkey can run. Whether it does is then up to `ignoreInputs` — under the default `"auto"`, a single-key or Alt/Shift-only hotkey is suppressed while the focused target is editable.
 
 ## Development
 
-Monorepo using npm workspaces. Requires Node >= 24 and npm >= 11.10.0 for development (Node 24 ships a satisfying npm). CI runs on Node 24 for OIDC-based npm provenance publishing. Published packages support Node >= 20.19, so library consumers are not required to be on Node 24.
+Monorepo using npm workspaces. Requires **Node >= 24** and **npm >= 11.10.0** for development (Node 24 ships a satisfying npm). CI runs on Node 24 for OIDC-based npm provenance publishing. Published packages support **Node >= 20.19**, so library consumers are not required to be on Node 24.
 
 ```bash
-npm install                 # Install all workspaces
+npm install                 # Install all workspaces + apply dependency patches
 npm run build               # Build all library dist/ artifacts
 ```
 
@@ -213,12 +222,13 @@ npm run test:kiosk-webc           # Kiosk webc unit tests (Vitest)
 npm run test:e2e:all-devices      # All e2e across the device matrix (kiosk + webc)
 ```
 
-The full per-package catalog (multi-device matrix, FLP lifecycle, smoke checks, visual-baseline management, coverage) and the e2e prerequisites are documented in [docs/shared/TESTING.md](./docs/shared/TESTING.md).
+The full per-package catalog (multi-device matrix, FLP lifecycle, smoke checks, visual-baseline management, README screenshot regeneration, coverage) and e2e prerequisites are documented in [docs/shared/TESTING.md](./docs/shared/TESTING.md) and [docs/images/README.md](./docs/images/README.md).
 
 ### Code Quality
 
 ```bash
 npm run check              # Full quality gate with smoke checks + sequential multi-device e2e
+npm run check:base         # Quality gate without multi-device e2e / FLP
 npm run fmt                # Format (oxfmt)
 npm run fmt:check          # Check formatting without fixing
 npm run lint               # Lint (oxlint)
@@ -239,23 +249,29 @@ ui5-keyboard/
 │       ├── ui5.yaml           # OpenUI5 dev server config (default)
 │       ├── ui5-flp.yaml       # SAPUI5 + FLP sandbox config (preview-middleware)
 │       └── ui5-pages.yaml     # SAPUI5 self-hosted GitHub Pages build (ui5 build --all)
-├── tools/                     # Custom oxlint JS plugins, twin-drift / i18n / packaging checks, and build helper scripts
+├── tools/                     # Custom oxlint JS plugins, twin-drift / i18n / packaging checks, build scripts
 ├── patches/                   # Local dependency patches (patch-package), applied on npm install
-└── docs/                      # Architecture & design documents
+└── docs/                      # Architecture, reference, proposals, specs, and README screenshots
 ```
 
 ## Documentation
 
-| Document                                                                       | Description                                           |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| [Glossary](./docs/GLOSSARY.md)                                                 | Shared terms and concepts across all packages         |
-| [API Stability Policy](./docs/shared/API-STABILITY.md)                         | Stable vs internal import boundaries                  |
-| [Multi-key Sequences](./docs/hotkeys/SEQUENCES.md)                             | Hotkeys sequence system design and rationale          |
-| [Web Component Consumption](./docs/kiosk-webc/CONSUMPTION.md)                  | Build pipeline, exports, tag scoping, and limitations |
-| [Consumption Research](./docs/shared/UI5-WEBCOMPONENT-CONSUMPTION-RESEARCH.md) | UI5 vs standalone consumption comparison              |
-| [Docs Index](./docs/README.md)                                                 | Entry point to the per-area doc indexes               |
-| [Patches](./patches/README.md)                                                 | Local dependency patches applied via patch-package    |
-| [Tools](./tools/README.md)                                                     | Custom oxlint plugins, drift checks, dev scripts      |
+Browse the full [Documentation Index](./docs/README.md) for every guide, architecture deep-dive, proposal, and spec. Highlights:
+
+| Document                                                                       | Description                                                            |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| [Docs Index](./docs/README.md)                                                 | Complete map of all documentation in the repository                    |
+| [Glossary](./docs/GLOSSARY.md)                                                 | Shared terms and concepts across all packages                          |
+| [Testing Guide](./docs/shared/TESTING.md)                                      | Test suites, port map, visual baselines, and CI vs. local runs         |
+| [API Stability Policy](./docs/shared/API-STABILITY.md)                         | Stable vs. internal import boundaries and pre-1.0 versioning           |
+| [CSS Sizing Reference](./docs/shared/CSS-SIZING-REFERENCE.md)                  | Public CSS custom properties, defaults, and sizing rationale           |
+| [Responsive Layout Patterns](./docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md)       | Container-query breakpoints, compact layouts, and `Popover` workaround |
+| [Multi-key Sequences](./docs/hotkeys/SEQUENCES.md)                             | Hotkeys sequence system design and rationale                           |
+| [Web Component Consumption](./docs/kiosk-webc/CONSUMPTION.md)                  | Build pipeline, exports, tag scoping, and limitations                  |
+| [Consumption Research](./docs/shared/UI5-WEBCOMPONENT-CONSUMPTION-RESEARCH.md) | UI5 vs. standalone consumption comparison                              |
+| [Documentation Screenshots](./docs/images/README.md)                           | Regenerating all README screenshots with Playwright                    |
+| [Tools](./tools/README.md)                                                     | Custom oxlint plugins, drift checks, and dev scripts                   |
+| [Patches](./patches/README.md)                                                 | Local dependency patches applied via `patch-package`                   |
 
 ## Contributing
 

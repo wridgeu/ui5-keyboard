@@ -394,3 +394,33 @@ Records a single keyboard shortcut from user input for "press a key" settings UI
 ### validate.ts
 
 Validation utilities (`validateHotkey`, `assertValidHotkey`, `checkHotkey`) and blocklists for browser and SAP Fiori shortcuts. Validation warnings are automatically logged during `register()` for single hotkeys only; sequence registrations are not validated.
+
+## Design Context & Alternatives
+
+> Point-in-time comparison against the alternatives listed below; those projects are not tracked for changes.
+
+UI5's built-in `sap.ui.core.CommandExecution` and `ui5-lib-hotkeys` differ mainly in scoping and lifecycle: a focus-bound control-tree scope against a LIFO scope stack with two-pass matching, `ignoreInputs: "auto"`, lazy dialog detection, and router integration. See [Compared to `sap.ui.core.CommandExecution`](../../packages/hotkeys/README.md#compared-to-sapuicorecommandexecution) in the package README for the full feature grid.
+
+### Comparison with TanStack Hotkeys
+
+TanStack Hotkeys shares several design choices used here (conflict behaviors, cross-platform `Mod`). Key differences:
+
+| Aspect          | TanStack Hotkeys                  | `ui5-lib-hotkeys`                          |
+| --------------- | --------------------------------- | ------------------------------------------ |
+| Scoping         | DOM-based (`target` option)       | Named scope stack (LIFO) + target elements |
+| `enabled`       | Static boolean only               | `boolean \| (() => boolean)`               |
+| Handle mutation | `.callback = fn`, `.setOptions()` | `handle.setOptions()`                      |
+| Type safety     | Template literal union type       | Template literal union type (`Hotkey`)     |
+
+### FLP & Standalone Compatibility
+
+The library works in both standalone apps and SAP Fiori Launchpad (FLP) because:
+
+- Window-level capture-phase listener, independent of UI5's focus system
+- No `manifest.json` coupling for shortcuts
+- Lazy `sap.m` loading, no hard dependency
+- Manual scope stack, not tied to the FLP shell
+
+FLP-reserved and browser shortcuts are tracked in `BROWSER_SHORTCUTS` and `SAP_SHORTCUTS`: `F6` is in both, `Shift+F6` is SAP-only, and `Ctrl+0` is browser-only. Registration warnings are logged when these are used.
+
+References: [UI5 CommandExecution focus issue #2788](https://github.com/UI5/openui5/issues/2788), [Fiori Elements keyboard shortcuts](https://ui5.sap.com/sdk/docs/topics/0cd318c83ec5473d9a091c1782d03c21.html), [FLP keyboard shortcuts](https://help.sap.com/docs/btp/sap-fiori-launchpad-for-sap-btp/keyboard-shortcuts-5823b11296014b819d98fb108b4bc1c4), [TanStack Hotkeys](https://github.com/TanStack/hotkeys).

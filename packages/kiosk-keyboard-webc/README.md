@@ -16,6 +16,14 @@ Native web component variant of the kiosk on-screen keyboard, built on the [UI5 
 <kiosk-keyboard layout="qwerty" controls="my-input"></kiosk-keyboard>
 ```
 
+## Table of Contents
+
+- **Overview & Setup:** [Features](#features) · [Keyboard Overview](#keyboard-overview) · [Installation](#installation) · [Browser Compatibility](#browser-compatibility) · [Consumption Modes](#consumption-modes) · [API Stability](#api-stability)
+- **Component API:** [Attributes / Properties](#attributes--properties) · [Events](#events) · [Text Insertion](#text-insertion) · [Docked Mode and Auto-Show](#docked-mode-and-auto-show) · [Methods](#methods) · [Static API](#static-api) · [DOM Contract](#dom-contract)
+- **Layouts & Input:** [Built-in Layouts](#built-in-layouts) · [Custom Layouts](#custom-layouts) · [Accent Variants](#accent-variants-german-umlauts) · [Function Keys (F1-F12)](#function-keys-f1-f12) · [Subpath Imports](#subpath-imports) · [Composition Middleware](#composition-middleware) · [Icon + Label Rendering](#icon--label-rendering) · [Custom Target Resolver](#custom-target-resolver)
+- **Styling & i18n:** [Internationalization (i18n)](#internationalization-i18n) · [CSS Parts](#css-parts) · [Public CSS Custom Properties](#public-css-custom-properties)
+- **Reference:** [Troubleshooting](#troubleshooting) · [Further Reading](#further-reading) · [Development](#development) · [Project Structure](#project-structure) · [License](#license)
+
 ## Features
 
 - **Standards-based custom element** (`<kiosk-keyboard>`) usable in any framework: plain HTML, React, Vue, Angular
@@ -37,17 +45,17 @@ Native web component variant of the kiosk on-screen keyboard, built on the [UI5 
 
 The `keyboard-type` attribute selects the key set:
 
-| `Full` (QWERTY layouts)                                                                                | `Numpad`                                                                                   | `Numeric`                                                                                    |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| <img src="../../docs/kiosk-webc/images/webc-qwerty-sap_horizon.png" alt="QWERTY keyboard" width="360"> | <img src="../../docs/kiosk-webc/images/webc-numpad.png" alt="Numpad keyboard" width="140"> | <img src="../../docs/kiosk-webc/images/webc-numeric.png" alt="Numeric keyboard" width="280"> |
+| `Full` (QWERTY layouts)                                                                     | `Numpad`                                                                        | `Numeric`                                                                         |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| <img src="../../docs/images/webc-qwerty-sap_horizon.png" alt="QWERTY keyboard" width="360"> | <img src="../../docs/images/webc-numpad.png" alt="Numpad keyboard" width="140"> | <img src="../../docs/images/webc-numeric.png" alt="Numeric keyboard" width="280"> |
 
 ### Key Types
 
 Keys support different visual styles via the `type` property in `KeyDefinition`:
 
-| Default                                                                                 | Default (hovered)                                                                                     | Modifier (`type: "modifier"`)                                                             | Modifier (hovered)                                                                                      |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| <img src="../../docs/shared/images/key-type-default.png" alt="Default key" width="180"> | <img src="../../docs/shared/images/key-type-default-hover.png" alt="Default key hovered" width="180"> | <img src="../../docs/shared/images/key-type-modifier.png" alt="Modifier key" width="180"> | <img src="../../docs/shared/images/key-type-modifier-hover.png" alt="Modifier key hovered" width="180"> |
+| Default                                                                          | Default (hovered)                                                                              | Modifier (`type: "modifier"`)                                                      | Modifier (hovered)                                                                               |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| <img src="../../docs/images/key-type-default.png" alt="Default key" width="180"> | <img src="../../docs/images/key-type-default-hover.png" alt="Default key hovered" width="180"> | <img src="../../docs/images/key-type-modifier.png" alt="Modifier key" width="180"> | <img src="../../docs/images/key-type-modifier-hover.png" alt="Modifier key hovered" width="180"> |
 
 - **Default**: visible border, `--sapButton_Background`. Used for character keys.
 - **Modifier**: transparent background, no border (`--sapButton_Lite_Background`). Used for Shift, Caps Lock, layout switchers, F-keys (F1-F12), and navigation keys (Home, End, Arrows, PgUp, PgDn).
@@ -55,13 +63,13 @@ Keys support different visual styles via the `type` property in `KeyDefinition`:
 
 ### Theme Preview
 
-| `sap_horizon`                                                                                                | `sap_horizon_dark`                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| <img src="../../docs/kiosk-webc/images/webc-qwerty-sap_horizon.png" alt="QWERTY in sap_horizon" width="400"> | <img src="../../docs/kiosk-webc/images/webc-qwerty-sap_horizon_dark.png" alt="QWERTY in sap_horizon_dark" width="400"> |
+| `sap_horizon`                                                                                     | `sap_horizon_dark`                                                                                          |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| <img src="../../docs/images/webc-qwerty-sap_horizon.png" alt="QWERTY in sap_horizon" width="400"> | <img src="../../docs/images/webc-qwerty-sap_horizon_dark.png" alt="QWERTY in sap_horizon_dark" width="400"> |
 
-| `sap_horizon_hcb`                                                                                                    | `sap_horizon_hcw`                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| <img src="../../docs/kiosk-webc/images/webc-qwerty-sap_horizon_hcb.png" alt="QWERTY in sap_horizon_hcb" width="400"> | <img src="../../docs/kiosk-webc/images/webc-qwerty-sap_horizon_hcw.png" alt="QWERTY in sap_horizon_hcw" width="400"> |
+| `sap_horizon_hcb`                                                                                         | `sap_horizon_hcw`                                                                                         |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| <img src="../../docs/images/webc-qwerty-sap_horizon_hcb.png" alt="QWERTY in sap_horizon_hcb" width="400"> | <img src="../../docs/images/webc-qwerty-sap_horizon_hcw.png" alt="QWERTY in sap_horizon_hcw" width="400"> |
 
 ## Installation
 
@@ -1467,75 +1475,45 @@ Compact density is activated via the `data-ui5-compact-size` attribute (set auto
 <kiosk-keyboard data-ui5-compact-size></kiosk-keyboard>
 ```
 
+## Troubleshooting
+
+**Keyboard renders unstyled or missing theme colors:**
+
+- If importing `kiosk-keyboard-webc` directly (instead of `kiosk-keyboard-webc/bundle`), make sure you also import `kiosk-keyboard-webc/Assets` so theme parameters and i18n bundles are registered.
+- If your app also uses `@ui5/webcomponents`, ensure your bundler dedupes `@ui5/webcomponents-base` to a single instance so theme registries are shared.
+
+**Typing does not update my input:**
+
+- Verify that `controls` lists the target element's `id`, or that the input is focused when `controls` is omitted.
+- If the input lives inside a custom component's Shadow DOM, supply a `targetResolver` so the keyboard can locate the inner `<input>` / `<textarea>`.
+
+**Docked keyboard does not open:**
+
+- `open` and `show()` only take effect when `docked` is enabled.
+- When `auto-show` is enabled with `suppress-native-keyboard="auto"` on a touch device, check whether native keyboard detection deferred the virtual keyboard.
+
 ## Further Reading
 
 - [Architecture & Internals](../../docs/kiosk-webc/ARCHITECTURE.md): component design, target resolution, auto-show, keyboard navigation, theming
 - [Web Component Consumption](../../docs/kiosk-webc/CONSUMPTION.md): tag scoping, the manual bridge, height responsiveness, tooling limitations
 - [Build Pipelines](../../docs/kiosk-webc/BUILD-PIPELINE.md) and [Custom Elements Manifest](../../docs/kiosk-webc/CUSTOM-ELEMENTS-MANIFEST.md): generation, distribution formats, CEM rules
+- [TypeScript & Decorator Setup](../../docs/kiosk-webc/TYPESCRIPT-DECORATOR-SETUP.md): compiler flags and UI5 Web Components decorator patterns
 - [CSS Sizing Reference](../../docs/shared/CSS-SIZING-REFERENCE.md): every custom property, its default, and the rationale behind it
-- [Testing](../../docs/shared/TESTING.md): suites, visual baselines, and what CI runs
+- [Testing Guide](../../docs/shared/TESTING.md): suites, device matrix, visual baselines, and what CI runs
 
 ## Development
 
 ```bash
-# Install dependencies
-npm install
-
-# Generate theme + i18n assets (required before build)
-npm run generate
-
-# Build
-npm run build
-
-# Unit tests (Vitest, jsdom)
-npm test
-
-# Unit tests in watch mode
-npm run test:watch
-
-# Component tests (Web Test Runner, Playwright)
-npm run test:component
-
-# E2E tests (Playwright), desktop
-npm run test:e2e
-
-# E2E tests, responsive device matrix
-npm run test:e2e:phone-sm
-npm run test:e2e:phone-md
-npm run test:e2e:phone-lg
-npm run test:e2e:tablet
-
-# Alias: phone -> phone-md
-npm run test:e2e:phone
-
-# Run all device profiles in parallel
-npm run test:e2e:all-devices
-
-# Run the same device matrix sequentially (useful when you want lower local CPU/RAM pressure)
-npm run test:e2e:all-devices:sequential
-
-# Update visual baselines (desktop / responsive device matrix)
-npm run test:e2e:update
-npm run test:e2e:phone-sm:update
-npm run test:e2e:phone-md:update
-npm run test:e2e:phone-lg:update
-npm run test:e2e:tablet:update
-
-# Alias: phone:update -> phone-md:update
-npm run test:e2e:phone:update
-
-# Open the Playwright HTML report (includes visual diffs for failed snapshots)
-npm run test:e2e:report
-
-# NOTE: Visual baselines are tied to the Chromium build bundled with
-# @playwright/test (pinned at the repo root). Bumping that version can shift
-# rendering; regenerate ALL visual baselines across all packages when it changes.
-# They also carry no platform suffix: a baseline is only valid for the OS it was
-# generated on.
-
-# Type check
-npm run typecheck
+npm install               # Install workspace dependencies (from repo root)
+npm run generate          # Generate theme + i18n assets (required before build)
+npm run build             # Build ESM, bundle, and Custom Elements Manifest
+npm test                  # Unit tests (Vitest, jsdom)
+npm run test:component    # Component tests (Web Test Runner, Playwright)
+npm run test:e2e          # E2E + visual tests (Playwright, desktop)
+npm run typecheck         # Type check
 ```
+
+For the full device matrix (`phone-sm`, `phone-md`, `phone-lg`, `tablet`), visual-baseline updates, and README screenshot regeneration, see [docs/shared/TESTING.md](../../docs/shared/TESTING.md) and [docs/images/README.md](../../docs/images/README.md).
 
 ## Project Structure
 

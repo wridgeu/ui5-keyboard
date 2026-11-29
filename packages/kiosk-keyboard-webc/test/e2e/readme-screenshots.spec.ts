@@ -6,11 +6,9 @@ import { KIOSK_KEYBOARD_DOM as DOM } from "../../src/core/dom-contract.js";
 // Generates the images embedded in the webc README (the theme previews and the
 // numpad / numeric variants) and the key-type table both package READMEs share.
 // Not a regression test: run on demand via `npm run test:e2e:docs`
-// (playwright.docs.config.ts), it writes into docs/kiosk-webc/images and
-// docs/shared/images.
+// (playwright.docs.config.ts), it writes into docs/images.
 
-const WEBC_DIR = path.resolve(import.meta.dirname, "../../../../docs/kiosk-webc/images");
-const SHARED_DIR = path.resolve(import.meta.dirname, "../../../../docs/shared/images");
+const OUTPUT_DIR = path.resolve(import.meta.dirname, "../../../../docs/images");
 const DEMO_PAGE = "/test/pages/key-style-demo.html";
 
 const THEMES = ["sap_horizon", "sap_horizon_dark", "sap_horizon_hcb", "sap_horizon_hcw"];
@@ -66,7 +64,7 @@ for (const theme of THEMES) {
     // The framed preview, not the bare keyboard: the padded frame carries the
     // theme background and matches the proportions of the UI5 control's images.
     await page.locator("#preview-qwerty").screenshot({
-      path: path.join(WEBC_DIR, `webc-qwerty-${theme}.png`),
+      path: path.join(OUTPUT_DIR, `webc-qwerty-${theme}.png`),
       animations: "disabled",
     });
   });
@@ -77,11 +75,11 @@ test("README screenshot: keyboard-type variants", async ({ page }) => {
   await settleLayout(page);
   await setKeyboardPointerEvents(page, "none");
   await keyboardRoot(page, "kb-numpad").screenshot({
-    path: path.join(WEBC_DIR, "webc-numpad.png"),
+    path: path.join(OUTPUT_DIR, "webc-numpad.png"),
     animations: "disabled",
   });
   await keyboardRoot(page, "kb-numeric").screenshot({
-    path: path.join(WEBC_DIR, "webc-numeric.png"),
+    path: path.join(OUTPUT_DIR, "webc-numeric.png"),
     animations: "disabled",
   });
 });
@@ -92,11 +90,11 @@ test("README screenshot: key types", async ({ page }) => {
 
   await setKeyboardPointerEvents(page, "none");
   await keyboardRoot(page, "kb-default").screenshot({
-    path: path.join(SHARED_DIR, "key-type-default.png"),
+    path: path.join(OUTPUT_DIR, "key-type-default.png"),
     animations: "disabled",
   });
   await keyboardRoot(page, "kb-modifier").screenshot({
-    path: path.join(SHARED_DIR, "key-type-modifier.png"),
+    path: path.join(OUTPUT_DIR, "key-type-modifier.png"),
     animations: "disabled",
   });
 
@@ -106,12 +104,12 @@ test("README screenshot: key types", async ({ page }) => {
   await setKeyboardPointerEvents(page, "");
   await key(page, "kb-default", "F5").hover();
   await keyboardRoot(page, "kb-default").screenshot({
-    path: path.join(SHARED_DIR, "key-type-default-hover.png"),
+    path: path.join(OUTPUT_DIR, "key-type-default-hover.png"),
     animations: "disabled",
   });
   await key(page, "kb-modifier", "F5").hover();
   await keyboardRoot(page, "kb-modifier").screenshot({
-    path: path.join(SHARED_DIR, "key-type-modifier-hover.png"),
+    path: path.join(OUTPUT_DIR, "key-type-modifier-hover.png"),
     animations: "disabled",
   });
 });

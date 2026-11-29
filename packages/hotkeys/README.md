@@ -1068,10 +1068,10 @@ Supported modifier prefixes (parsed case-insensitively at runtime): `Ctrl`, `Con
 
 ## Further Reading
 
-- [Architecture & Internals](../../docs/hotkeys/ARCHITECTURE.md): two-pass matching, scope stack, listener design
+- [Architecture & Internals](../../docs/hotkeys/ARCHITECTURE.md): two-pass matching, scope stack, listener design, and [alternatives comparison](../../docs/hotkeys/ARCHITECTURE.md#design-context--alternatives)
 - [Multi-key Sequence Design](../../docs/hotkeys/SEQUENCES.md): how the sequence system works
-- [Alternatives Research](../../docs/hotkeys/ALTERNATIVES-RESEARCH.md): comparison with other keyboard shortcut approaches
 - [UI5 Event Handling Deep Dive](../../docs/shared/UI5-EVENT-HANDLING-DEEP-DIVE.md): how UI5 processes keyboard events
+- [Glossary](../../docs/GLOSSARY.md): shared terminology (IME, RAII guards, scopes, `composedPath()`)
 
 ## Troubleshooting
 
