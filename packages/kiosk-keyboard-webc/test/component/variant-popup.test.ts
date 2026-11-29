@@ -1223,14 +1223,13 @@ describe("kiosk-keyboard - accent-variant popup", () => {
     await waitUntil(() => kb.shadowRoot!.activeElement === firstOption, "precondition: option holds focus");
 
     const sKey = requireKey(kb, "s");
-    // Simulate Shift+Tab leaving the option for another keycap
+    // Simulate Shift+Tab leaving the option for another keycap: onOptionFocusOut must
+    // close synchronously WITHOUT calling input.focus() to steal focus back to the input.
     firstOption.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: sKey }));
-    sKey.focus();
+    expect(document.activeElement, "onOptionFocusOut does not hijack focus back to the input").to.not.equal(input);
     await renderFinished();
 
     expect(popupEl(kb), "popup closed on focusout to keycap").to.not.exist;
-    expect(kb.shadowRoot!.activeElement, "focus stays on the target keycap rather than returning to input").to.equal(
-      sKey,
-    );
+    expect(document.activeElement, "focus did not return to the input after render").to.not.equal(input);
   });
 });

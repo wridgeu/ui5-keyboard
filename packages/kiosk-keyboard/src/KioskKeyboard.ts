@@ -1258,10 +1258,7 @@ export default class KioskKeyboard extends Control {
     this._middleware = null;
     this._middlewareFactory = null;
     if (mode === "commit") {
-      const targetEl = this._getTargetElement();
-      const mwTarget = targetEl
-        ? resolveWithCustomResolver(targetEl.getFocusDomRef(), this._getEffectiveResolver())
-        : null;
+      const mwTarget = this.getActiveTargetElement();
       if (mwTarget) this._targetSession.syncAfterExternalEdit(mwTarget, false);
     }
   }
@@ -2461,10 +2458,7 @@ export default class KioskKeyboard extends Control {
     if (!this._keyAffectsComposition(keyValue)) return false;
     if (!this._middleware && factory) this._middleware = factory();
     if (this._middleware) {
-      const targetEl = this._getTargetElement();
-      const mwTarget = targetEl
-        ? resolveWithCustomResolver(targetEl.getFocusDomRef(), this._getEffectiveResolver())
-        : null;
+      const mwTarget = this.getActiveTargetElement();
       if (mwTarget && this._middleware.handleKey(keyValue, mwTarget)) {
         this._targetSession.syncAfterExternalEdit(mwTarget, true);
         return true;

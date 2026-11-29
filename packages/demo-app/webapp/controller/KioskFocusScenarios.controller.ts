@@ -55,11 +55,6 @@ export default class KioskFocusScenarios extends BaseController {
     this.getRouter().detachRouteMatched(this._onRouteMatched, this);
     this.byId("scenarioArea")?.removeEventDelegate(this._focusDelegate);
     this._setKeyboardRouteActive(false);
-
-    if (this._deferredTimer !== null) {
-      clearTimeout(this._deferredTimer);
-      this._deferredTimer = null;
-    }
   }
 
   // Keyboard events
@@ -95,9 +90,7 @@ export default class KioskFocusScenarios extends BaseController {
   }
 
   onDeferredFocus(): void {
-    if (this._deferredTimer !== null) {
-      clearTimeout(this._deferredTimer);
-    }
+    this._clearDeferredTimer();
 
     const input1 = this.byId("focusInput1")!;
     input1.focus();
@@ -150,6 +143,10 @@ export default class KioskFocusScenarios extends BaseController {
   }
 
   private _setKeyboardRouteActive(active: boolean): void {
+    if (!active) {
+      this._clearDeferredTimer();
+    }
+
     // SAFETY: the view declares `<kiosk:KioskKeyboard id="focusKeyboard">`; the route handler
     // can also run once the view is being destroyed, which the `undefined` covers.
     const keyboard = this.byId("focusKeyboard") as KioskKeyboard | undefined;
@@ -160,12 +157,15 @@ export default class KioskFocusScenarios extends BaseController {
       return;
     }
 
+    keyboard.close();
+    keyboard.setAutoShow(false);
+  }
+
+  private _clearDeferredTimer(): void {
     if (this._deferredTimer !== null) {
       clearTimeout(this._deferredTimer);
       this._deferredTimer = null;
     }
-    keyboard.close();
-    keyboard.setAutoShow(false);
   }
 
   private _describeElement(el: EventTarget | null): string {
