@@ -167,3 +167,10 @@ QUnit.test("No conversion for non-platform modifier", (assert) => {
 QUnit.test("No conversion for mixed Control+Meta", (assert) => {
   assert.strictEqual(convertToModFormat("Control+Meta+S", Platform.Windows), "Control+Meta+S");
 });
+
+QUnit.test("Modifier aliases parse case-insensitively including lowercase control and command", (assert) => {
+  assert.strictEqual(normalizeHotkey("control+s", Platform.Windows), "Control+S");
+  assert.strictEqual(normalizeHotkey("command+s", Platform.Mac), "Meta+S");
+  assert.strictEqual(normalizeHotkey("CTRL+SHIFT+S", Platform.Windows), "Control+Shift+S");
+  assert.strictEqual(normalizeHotkey("MOD+S", Platform.Mac), "Meta+S");
+});

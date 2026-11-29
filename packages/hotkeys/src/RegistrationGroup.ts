@@ -105,10 +105,8 @@ export default class RegistrationGroup {
 
     const handler = (event: Router$BeforeRouteMatchedEvent) => {
       const routeName = event.getParameter("name");
-      this._routeScope = this._manager._replaceScope(
-        this._routeScope,
-        typeof routeName === "string" && routeName ? routeName : null,
-      );
+      const trimmed = typeof routeName === "string" ? routeName.trim() : "";
+      this._routeScope = this._manager._replaceScope(this._routeScope, trimmed || null);
     };
 
     const bypassedHandler = () => {

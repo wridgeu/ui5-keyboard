@@ -77,12 +77,12 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
 
   /**
    * Cancel recording - calls onCancel if provided.
-   * No-op if the recorder has been destroyed.
+   * No-op if the recorder is not currently recording (including when destroyed).
    *
    * @since 0.1.0
    */
   cancel(): void {
-    if (this.isDestroyed) return;
+    if (!this.isRecording) return;
     this.stop();
     this._options.onCancel?.();
   }
@@ -134,19 +134,26 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
     event.stopImmediatePropagation();
 
     const key = event.key;
+    const noModifiers = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
 
-    if (key === "Escape") {
+    if (key === "Escape" && noModifiers) {
       this.cancel();
       return true;
     }
 
-    const noModifiers = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
     if ((key === "Backspace" || key === "Delete") && noModifiers) {
       this._stopAndRecord("");
       return true;
     }
 
-    if (MODIFIER_KEYS.has(key)) {
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      key === "Process" ||
+      key === "Dead" ||
+      MODIFIER_KEYS.has(key) ||
+      this._dispatcher?.isAltGrEvent(event)
+    ) {
       return true;
     }
 

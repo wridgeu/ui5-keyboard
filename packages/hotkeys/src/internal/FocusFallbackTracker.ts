@@ -70,7 +70,7 @@ export default class FocusFallbackTracker {
   // ──────────────────────────────────────────────
 
   private _onFocusIn(event: FocusEvent): void {
-    const target = event.target;
+    const target = getEventTarget(event);
     if (!(target instanceof Element)) {
       return;
     }
@@ -86,7 +86,7 @@ export default class FocusFallbackTracker {
   }
 
   private _onFocusOut(event: FocusEvent): void {
-    const target = event.target;
+    const target = getEventTarget(event);
     if (!(target instanceof Element)) {
       return;
     }

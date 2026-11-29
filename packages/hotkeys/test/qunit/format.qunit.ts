@@ -45,3 +45,10 @@ QUnit.test("Enter key displays as symbol", (assert) => {
   assert.strictEqual(formatForDisplay("Mod+Enter", Platform.Mac), "⌘↵");
   assert.strictEqual(formatForDisplay("Mod+Enter", Platform.Windows), "Ctrl+↵");
 });
+
+QUnit.test("Formats multi-step sequences including modified steps", (assert) => {
+  assert.strictEqual(formatForDisplay("Mod+K Mod+S", Platform.Windows), "Ctrl+K Ctrl+S");
+  assert.strictEqual(formatForDisplay("Mod+K Mod+S", Platform.Mac), "⌘K ⌘S");
+  assert.strictEqual(formatForDisplay("G E", Platform.Windows), "G E");
+  assert.strictEqual(formatForDisplay("Ctrl+K Escape", Platform.Windows), "Ctrl+K Esc");
+});

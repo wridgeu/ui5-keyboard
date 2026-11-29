@@ -48,6 +48,7 @@ let idSeq = 0;
 function resolveTarget(target: Element | (() => Element | null) | null | undefined): ResolvedTarget {
   if (target == null) return null; // oxlint-disable-line eqeqeq -- intentional nullish check
   if (typeof target === "function") return { kind: "callback", fn: target };
+  if (!(target instanceof Element)) return null;
   return { kind: "element", el: target };
 }
 
