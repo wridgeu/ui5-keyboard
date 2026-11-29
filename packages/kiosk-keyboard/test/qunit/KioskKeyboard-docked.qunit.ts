@@ -437,13 +437,25 @@ QUnit.test("close() commits active ko-hangul composition and fires change on sap
   await waitForRender();
 
   // Type Hangul jamo ㅎ + ㅏ → preedit "하"
+  const focusDom = input.getFocusDomRef() as HTMLInputElement;
+  let compositionEnded = false;
+  focusDom.addEventListener("compositionend", () => {
+    compositionEnded = true;
+  });
+
   tapKey(kb, "ㅎ");
   tapKey(kb, "ㅏ");
-  assert.strictEqual((input.getFocusDomRef() as HTMLInputElement).value, "하", "precondition: Hangul preedit in DOM");
+  assert.strictEqual(focusDom.value, "하", "precondition: Hangul preedit in DOM");
+  assert.strictEqual(input.getProperty("value"), "", "precondition: UI5 property bag not yet updated during preedit");
 
   kb.close();
 
-  assert.strictEqual(input.getValue(), "하", "UI5 Input.getValue() reflects committed Hangul syllable after close()");
+  assert.ok(compositionEnded, "close() dispatches compositionend to commit active Hangul preedit");
+  assert.strictEqual(
+    input.getProperty("value"),
+    "하",
+    "UI5 Input property bag reflects committed Hangul syllable after close()",
+  );
   assert.deepEqual(changes, ["하"], "sap.m.Input change event fires with committed syllable on close()");
 
   input.destroy();
@@ -471,15 +483,27 @@ QUnit.test(
     (inputA.getFocusDomRef() as HTMLElement).focus();
     await waitForRender();
 
+    const focusDomA = inputA.getFocusDomRef() as HTMLInputElement;
+    let compositionEnded = false;
+    focusDomA.addEventListener("compositionend", () => {
+      compositionEnded = true;
+    });
+
     tapKey(kb, "ㅎ");
     tapKey(kb, "ㅏ");
+    assert.strictEqual(
+      inputA.getProperty("value"),
+      "",
+      "precondition: outgoing Input property bag still empty during preedit",
+    );
 
     // Switch active target directly so the assertion observes _setActiveTarget's
     // own commit + deferred change (without sap.m.Input's blur firing a second one).
     (kb as unknown as { _setActiveTarget: (t: Input) => void })._setActiveTarget(inputB);
     await waitForRender();
 
-    assert.strictEqual(inputA.getValue(), "하", "Outgoing Input.getValue() has committed Hangul syllable");
+    assert.ok(compositionEnded, "target switch dispatches compositionend on outgoing input");
+    assert.strictEqual(inputA.getProperty("value"), "하", "Outgoing Input property bag has committed Hangul syllable");
     assert.deepEqual(changesA, ["하"], "Outgoing Input fires change event on target switch");
 
     inputA.destroy();

@@ -813,6 +813,7 @@ QUnit.test("PhysicalKeyHighlight ignores physical keys when keyboard is disabled
     getRequiredKeyElement(kb, "a").classList.contains(DOM.classes.keyHighlight),
     "Disabled keyboard does not highlight key on physical keydown",
   );
+  await waitForRender();
   assert.notOk(
     getRequiredKeyElement(kb, "{shift}").classList.contains(DOM.classes.keyShiftActive),
     "Disabled keyboard does not sync Shift state from physical keydown",

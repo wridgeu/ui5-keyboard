@@ -1027,9 +1027,12 @@ export default class KioskKeyboard extends Control {
       handleNavigationKey: (fkeyName, extend) => this._targetSession.handleNavigationKey(fkeyName, extend),
     });
 
-    // Seeded from the built-in locale map; applySettings, which always follows
-    // init, sets the layout the instance's own maps resolve to.
-    this._layoutState.seed(registryGetLocaleLayout());
+    // Seeded from the built-in locale map; keep the property bag in sync so an
+    // explicit `layout: "qwerty"` in applySettings on a non-qwerty locale is not
+    // mistaken for a no-op against the metadata default.
+    const initialLocaleLayout = registryGetLocaleLayout();
+    this._layoutState.seed(initialLocaleLayout);
+    this.setProperty("layout", initialLocaleLayout, true);
   }
 
   onLocalizationChanged(): void {
