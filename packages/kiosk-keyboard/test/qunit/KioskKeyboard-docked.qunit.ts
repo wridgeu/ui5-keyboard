@@ -1,7 +1,7 @@
 import KioskKeyboard from "ui5/kiosk/KioskKeyboard";
 import { MobileKeyboard } from "ui5/kiosk/library";
 import Input from "sap/m/Input";
-import { getFirstKeyElement, hasKeyboardClass, placeAndWait, waitForRender } from "./test-helpers";
+import { getFirstKeyElement, hasKeyboardClass, placeAndWait, tapKey, waitForRender } from "./test-helpers";
 
 const DOM = KioskKeyboard.DOM;
 
@@ -416,3 +416,74 @@ QUnit.test("setDocked(true) adds docked CSS classes after render", async (assert
 
   kb.destroy();
 });
+
+QUnit.test("close() commits active ko-hangul composition and fires change on sap.m.Input", async (assert) => {
+  const input = new Input();
+  input.placeAt("qunit-fixture");
+  const changes: string[] = [];
+  input.attachChange((e) => {
+    changes.push(e.getParameter("value") ?? "");
+  });
+
+  const kb = new KioskKeyboard({
+    docked: true,
+    layout: "ko-hangul",
+    controls: [input.getId()],
+  });
+  await placeAndWait(kb);
+
+  (input.getFocusDomRef() as HTMLElement).focus();
+  kb.show();
+  await waitForRender();
+
+  // Type Hangul jamo ㅎ + ㅏ → preedit "하"
+  tapKey(kb, "ㅎ");
+  tapKey(kb, "ㅏ");
+  assert.strictEqual((input.getFocusDomRef() as HTMLInputElement).value, "하", "precondition: Hangul preedit in DOM");
+
+  kb.close();
+
+  assert.strictEqual(input.getValue(), "하", "UI5 Input.getValue() reflects committed Hangul syllable after close()");
+  assert.deepEqual(changes, ["하"], "sap.m.Input change event fires with committed syllable on close()");
+
+  input.destroy();
+  kb.destroy();
+});
+
+QUnit.test(
+  "switching active target commits ko-hangul composition and fires change on outgoing Input",
+  async (assert) => {
+    const inputA = new Input();
+    const inputB = new Input();
+    inputA.placeAt("qunit-fixture");
+    inputB.placeAt("qunit-fixture");
+    const changesA: string[] = [];
+    inputA.attachChange((e) => {
+      changesA.push(e.getParameter("value") ?? "");
+    });
+
+    const kb = new KioskKeyboard({
+      layout: "ko-hangul",
+      controls: [inputA.getId(), inputB.getId()],
+    });
+    await placeAndWait(kb);
+
+    (inputA.getFocusDomRef() as HTMLElement).focus();
+    await waitForRender();
+
+    tapKey(kb, "ㅎ");
+    tapKey(kb, "ㅏ");
+
+    // Switch active target directly so the assertion observes _setActiveTarget's
+    // own commit + deferred change (without sap.m.Input's blur firing a second one).
+    (kb as unknown as { _setActiveTarget: (t: Input) => void })._setActiveTarget(inputB);
+    await waitForRender();
+
+    assert.strictEqual(inputA.getValue(), "하", "Outgoing Input.getValue() has committed Hangul syllable");
+    assert.deepEqual(changesA, ["하"], "Outgoing Input fires change event on target switch");
+
+    inputA.destroy();
+    inputB.destroy();
+    kb.destroy();
+  },
+);

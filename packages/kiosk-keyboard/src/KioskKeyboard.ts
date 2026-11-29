@@ -1115,6 +1115,7 @@ export default class KioskKeyboard extends Control {
 
     this._controlsDelegation.teardown();
     this._physicalKeyHighlight.detach();
+    this._targetSession.destroy();
     this._responsiveSizing.destroy();
     this._autoCompact.destroy();
     this._variantPopup.destroy();
@@ -1144,9 +1145,10 @@ export default class KioskKeyboard extends Control {
   setEnabled(isEnabled: boolean): this {
     if (!isEnabled) {
       this._redirectFocusToTargetIfOwned();
-      // A disabled keyboard takes no input: every press ends, and the accent popup,
-      // which renders into the static area where the disabled styling does not
-      // reach it, closes rather than keep committing.
+      // A disabled keyboard takes no input: every press ends, any physical-key
+      // mirror clears, and the accent popup, which renders into the static area
+      // where the disabled styling does not reach it, closes rather than keep committing.
+      this._physicalKeyHighlight.clearHighlight();
       this._leaveSurface();
     }
     // The renderer handles the disabled CSS class (ui5KioskKeyboard--disabled)
@@ -1211,10 +1213,11 @@ export default class KioskKeyboard extends Control {
    * @public
    * @since 0.1.0
    */
-  setLayout(sLayout: string): this {
-    if (sLayout.trim().toLowerCase() === this.getLayout()) return this;
+  setLayout(sLayout: string | null | undefined): this {
+    const resolved = typeof sLayout === "string" ? sLayout : "qwerty";
+    if (resolved.trim().toLowerCase() === this.getLayout()) return this;
     // Programmatic change is external-sourced and re-engages keyboardType constraints.
-    this._layoutState.perform(sLayout, "external", "passed to setLayout()", LayoutChangeReason.Api);
+    this._layoutState.perform(resolved, "external", "passed to setLayout()", LayoutChangeReason.Api);
     return this;
   }
 
@@ -1251,6 +1254,13 @@ export default class KioskKeyboard extends Control {
     this._middleware[mode]();
     this._middleware = null;
     this._middlewareFactory = null;
+    if (mode === "commit") {
+      const targetEl = this._getTargetElement();
+      const mwTarget = targetEl
+        ? resolveWithCustomResolver(targetEl.getFocusDomRef(), this._getEffectiveResolver())
+        : null;
+      if (mwTarget) this._targetSession.syncAfterExternalEdit(mwTarget, false);
+    }
   }
 
   /**
@@ -1361,6 +1371,14 @@ export default class KioskKeyboard extends Control {
    */
   _setActiveTarget(target?: string | Control): this {
     const previousTarget = this._getActiveTargetId();
+    const incomingId = typeof target === "string" ? target : (target?.getId() ?? "");
+    const willSwitch = incomingId !== previousTarget;
+
+    // Commit any active composition on the outgoing target before capturing its
+    // dirty state so the committed text is included in the deferred `change` event.
+    if (willSwitch) {
+      this._dropComposition("commit");
+    }
 
     // Captured now, fired last (see below).
     const fireDeferredChange = this._targetSession.captureAndClearDirty();
@@ -1380,13 +1398,11 @@ export default class KioskKeyboard extends Control {
     const newId = this._getActiveTargetId();
     const isRealSwitch = newId !== previousTarget;
 
-    // A real switch starts a fresh input context: shift resets, a composition
-    // commits (the cached middleware holds the old target's preedit offsets), a
+    // A real switch starts a fresh input context: shift resets and a
     // {layout:X} pick drops back to the base. A same-input refocus (caret
-    // reposition) keeps all three.
+    // reposition) keeps both.
     if (isRealSwitch) {
       this._shiftState.reset();
-      this._dropComposition("commit");
       if (this._layoutState.getSource() === "user") {
         this._layoutState.clearUserOverride(LayoutChangeReason.User);
         this.invalidate();
@@ -1426,15 +1442,7 @@ export default class KioskKeyboard extends Control {
     }
 
     // Keep aria-controls in sync (setAssociation suppresses re-render)
-    const dom = this.getDomRef();
-    if (dom) {
-      const resolvedId = this._getActiveTargetId();
-      if (resolvedId) {
-        dom.setAttribute("aria-controls", resolvedId);
-      } else {
-        dom.removeAttribute("aria-controls");
-      }
-    }
+    this._syncAriaControls();
 
     if (this.isOpen()) {
       this._nativeKbSuppression.suppress();
@@ -1456,6 +1464,17 @@ export default class KioskKeyboard extends Control {
     }
 
     return this;
+  }
+
+  private _syncAriaControls(): void {
+    const dom = this.getDomRef();
+    if (!dom) return;
+    const resolvedId = this._getActiveTargetId();
+    if (resolvedId) {
+      dom.setAttribute("aria-controls", resolvedId);
+    } else {
+      dom.removeAttribute("aria-controls");
+    }
   }
 
   /**
@@ -1698,6 +1717,7 @@ export default class KioskKeyboard extends Control {
     // blur listener armed, a popup floating over the page, or a pending touchend
     // still able to type into the target it just left.
     this._leaveSurface();
+    this._dropComposition("commit");
     this._targetSession.fireChangeIfDirty();
     this._dockSession = null;
     this._nativeKbSuppression.restore();
@@ -1786,22 +1806,22 @@ export default class KioskKeyboard extends Control {
       return this;
     }
 
+    const dom = this.getDomRef();
     const pos = oFocusInfo.lastFocusedKey;
-    if (pos) {
-      const el = this.getDomRef()?.querySelector(KIOSK_KEYBOARD_DOM.selectors.keyByPosition(pos.row, pos.col));
-      if (el instanceof HTMLElement) {
-        el.setAttribute("tabindex", "0");
-        this._focusWithOptions(el, oFocusInfo.preventScroll);
-        return this;
+    const candidate =
+      (pos ? dom?.querySelector(KIOSK_KEYBOARD_DOM.selectors.keyByPosition(pos.row, pos.col)) : null) ??
+      // Fallback: focus the first key (e.g. after layout switch where the
+      // previously focused key no longer exists). This prevents Popover
+      // auto-close when the keyboard re-renders inside one.
+      dom?.querySelector(KIOSK_KEYBOARD_DOM.selectors.key);
+
+    if (candidate instanceof HTMLElement) {
+      for (const el of dom!.querySelectorAll(`${KIOSK_KEYBOARD_DOM.selectors.key}[tabindex="0"]`)) {
+        if (el !== candidate) el.setAttribute("tabindex", "-1");
       }
-    }
-    // Fallback: focus the first key (e.g. after layout switch where the
-    // previously focused key no longer exists). This prevents Popover
-    // auto-close when the keyboard re-renders inside one.
-    const first = this.getDomRef()?.querySelector(KIOSK_KEYBOARD_DOM.selectors.key);
-    if (first instanceof HTMLElement) {
-      first.setAttribute("tabindex", "0");
-      this._focusWithOptions(first, oFocusInfo.preventScroll);
+      candidate.setAttribute("tabindex", "0");
+      this._keyGridNav.setLastFocusedKey(keyPositionOf(candidate));
+      this._focusWithOptions(candidate, oFocusInfo.preventScroll);
     }
     return this;
   }
@@ -2442,7 +2462,10 @@ export default class KioskKeyboard extends Control {
       const mwTarget = targetEl
         ? resolveWithCustomResolver(targetEl.getFocusDomRef(), this._getEffectiveResolver())
         : null;
-      if (mwTarget && this._middleware.handleKey(keyValue, mwTarget)) return true;
+      if (mwTarget && this._middleware.handleKey(keyValue, mwTarget)) {
+        this._targetSession.syncAfterExternalEdit(mwTarget, true);
+        return true;
+      }
     }
     return false;
   }
@@ -2490,7 +2513,7 @@ export default class KioskKeyboard extends Control {
       return;
     }
 
-    this._performKeyAction(action, keyValue, el, shift);
+    this._performKeyAction(action, keyValue, el, shift, transientShift);
 
     // Which keys spend a latched one-shot Shift depends on the key kind alone.
     if (spendsOneShotShift(action.kind)) this._shiftState.autoRelease();
@@ -2507,9 +2530,11 @@ export default class KioskKeyboard extends Control {
     keyValue: string,
     el: HTMLElement,
     shift: boolean,
+    transientShift = false,
   ): void {
+    const capsOnly = this._isCapsLock() && !transientShift;
     const effective =
-      action.kind === "char" && shift ? shiftedGlyph(action.text, el.dataset.shiftValue, this._isCapsLock()) : keyValue;
+      action.kind === "char" && shift ? shiftedGlyph(action.text, el.dataset.shiftValue, capsOnly) : keyValue;
     if (this._tryCompositionMiddleware(effective)) return;
 
     switch (action.kind) {

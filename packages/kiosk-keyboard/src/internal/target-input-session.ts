@@ -30,10 +30,30 @@ export default class TargetInputSession {
     this._lastKnownValue = null;
   }
 
+  destroy(): void {
+    if (this._cursorSyncFrame !== null) {
+      cancelAnimationFrame(this._cursorSyncFrame);
+      this._cursorSyncFrame = null;
+    }
+  }
+
+  /**
+   * Synchronize tracked cursor/value state after a composition middleware edits
+   * the target DOM directly, optionally marking the session dirty so a deferred
+   * `change` event fires on close or target switch.
+   */
+  syncAfterExternalEdit(dom: HTMLInputElement | HTMLTextAreaElement, markDirty = true): void {
+    const start = dom.selectionStart ?? dom.value.length;
+    const end = dom.selectionEnd ?? start;
+    this._trackCursor([start, end], dom);
+    this._lastKnownValue = dom.value;
+    if (markDirty) this._targetDirty = true;
+  }
+
   insertText(text: string): void {
     const dom = this._getTargetDomRef();
     if (!dom) return;
-    const pos = opsInsertText(dom, text, this._cursorPos ?? undefined);
+    const pos = opsInsertText(dom, text, this._cursorPos ?? undefined, this._getTargetElement());
     if (!pos) return;
     this._trackCursor(pos, dom);
     this._lastKnownValue = dom.value;
@@ -45,7 +65,7 @@ export default class TargetInputSession {
     const dom = this._getTargetDomRef();
     if (!dom) return false;
 
-    const pos = opsHandleBackspace(dom, this._cursorPos ?? undefined);
+    const pos = opsHandleBackspace(dom, this._cursorPos ?? undefined, this._getTargetElement());
     if (!pos) return false;
 
     this._trackCursor(pos, dom);
@@ -58,7 +78,7 @@ export default class TargetInputSession {
     const dom = this._getTargetDomRef();
     if (dom instanceof HTMLTextAreaElement) {
       // A newline only: a textarea fires no change on Enter, so the session is not marked dirty.
-      const pos = opsInsertText(dom, "\n", this._cursorPos ?? undefined);
+      const pos = opsInsertText(dom, "\n", this._cursorPos ?? undefined, this._getTargetElement());
       if (!pos) return;
       this._trackCursor(pos, dom);
       this._lastKnownValue = dom.value;

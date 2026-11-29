@@ -32,6 +32,7 @@ export type HighlightedKey = KeyPosition & { readonly value: string };
 
 interface PhysicalKeyHighlightHost {
   getDomRef(): globalThis.Element | null;
+  getEnabled(): boolean;
 }
 
 /**
@@ -85,12 +86,18 @@ export default class PhysicalKeyHighlight {
     this._targetId = null;
   }
 
+  /** Clear any active highlight (e.g. when the keyboard is disabled). */
+  clearHighlight(): void {
+    this._clearHighlight();
+  }
+
   /**
    * Handles a physical keyboard event on the target input.
    * Syncs shift/capslock state from the physical keyboard and
    * delegates to visual key highlighting.
    */
   private _onPhysicalKey(event: DelegatedKeyboardEvent, down: boolean): void {
+    if (!this._host.getEnabled()) return;
     // UI5 event delegation wraps the native event; unwrap to access
     // getModifierState which is not forwarded to the wrapper.
     const native = event.originalEvent ?? event;

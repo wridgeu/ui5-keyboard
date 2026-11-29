@@ -117,30 +117,36 @@ QUnit.test("Shift-active class appears synchronously after tap (before re-render
 });
 
 QUnit.test("Shift-active class removed synchronously when turning off from caps", async (assert) => {
+  const restoreClock = freezeDoubleClickWindow();
   const kb = new KioskKeyboard();
-  await placeAndWait(kb);
+  try {
+    await placeAndWait(kb);
 
-  // Tap 1: shift on
-  tapKey(kb, "{shift}");
-  await waitForRender();
+    // Tap 1: shift on
+    tapKey(kb, "{shift}");
+    await waitForRender();
 
-  // Tap 2 (within 400ms): caps lock on
-  tapKey(kb, "{shift}");
-  await waitForRender();
+    // Tap 2 (within 400ms): caps lock on
+    tapKey(kb, "{shift}");
+    await waitForRender();
+    assert.ok(hasKeyClass(kb, "{shift}", DOM.classes.keyCapsLock), "precondition: caps lock active before tap-off");
 
-  // Tap 3: off - check IMMEDIATELY (before waitForRender)
-  tapKey(kb, "{shift}");
-  assert.notOk(
-    hasKeyClass(kb, "{shift}", DOM.classes.keyShiftActive),
-    "active class removed synchronously after tap-off from caps",
-  );
-  assert.notOk(
-    hasKeyClass(kb, "{shift}", DOM.classes.keyCapsLock),
-    "capsLock class removed synchronously after tap-off from caps",
-  );
+    // Tap 3: off - check IMMEDIATELY (before waitForRender)
+    tapKey(kb, "{shift}");
+    assert.notOk(
+      hasKeyClass(kb, "{shift}", DOM.classes.keyShiftActive),
+      "active class removed synchronously after tap-off from caps",
+    );
+    assert.notOk(
+      hasKeyClass(kb, "{shift}", DOM.classes.keyCapsLock),
+      "capsLock class removed synchronously after tap-off from caps",
+    );
 
-  await waitForRender();
-  kb.destroy();
+    await waitForRender();
+  } finally {
+    kb.destroy();
+    restoreClock();
+  }
 });
 
 QUnit.test("No forced layout reads (getComputedStyle) during shift toggle", async (assert) => {

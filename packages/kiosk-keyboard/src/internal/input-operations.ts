@@ -119,7 +119,7 @@ function clampToMaxLength(
  */
 function nativeEditWithSync(
   dom: HTMLInputElement | HTMLTextAreaElement,
-  element: Element | undefined,
+  element: TargetElement | undefined,
   start: number,
   end: number,
   command: () => boolean,
@@ -132,14 +132,15 @@ function nativeEditWithSync(
   };
 
   let ran = false;
-  element.attachEvent("liveChange", observer);
+  const observable = element instanceof Element ? element : null;
+  if (observable) observable.attachEvent("liveChange", observer);
   try {
     ran = nativeEdit(dom, start, end, command);
     if (ran) {
       writeTargetValue(element, dom.value, dom);
     }
   } finally {
-    element.detachEvent("liveChange", observer);
+    if (observable) observable.detachEvent("liveChange", observer);
   }
 
   if (ran && !announced) {
@@ -163,10 +164,11 @@ export function insertText(
   dom: HTMLInputElement | HTMLTextAreaElement,
   text: string,
   cursor?: CursorPos,
+  targetElement?: TargetElement | null,
 ): CursorPos | null {
   if (dom.readOnly || dom.disabled) return null;
   const [start, end] = resolveCursor(dom, cursor);
-  const element = Element.closestTo(dom);
+  const element = targetElement ?? Element.closestTo(dom);
   const command = () => document.execCommand("insertText", false, text);
 
   if (nativeEditWithSync(dom, element, start, end, command)) {
@@ -228,7 +230,11 @@ export function commitComposition(state: CompositionState, dom: HTMLInputElement
  * Returns the new cursor position, or `null` when nothing was deleted
  * (cursor already at position 0 with no selection).
  */
-export function handleBackspace(dom: HTMLInputElement | HTMLTextAreaElement, cursor?: CursorPos): CursorPos | null {
+export function handleBackspace(
+  dom: HTMLInputElement | HTMLTextAreaElement,
+  cursor?: CursorPos,
+  targetElement?: TargetElement | null,
+): CursorPos | null {
   if (dom.readOnly || dom.disabled) return null;
   const [start, end] = resolveCursor(dom, cursor);
 
@@ -245,7 +251,7 @@ export function handleBackspace(dom: HTMLInputElement | HTMLTextAreaElement, cur
     return null;
   }
 
-  const element = Element.closestTo(dom);
+  const element = targetElement ?? Element.closestTo(dom);
 
   if (nativeEditWithSync(dom, element, from, to, () => document.execCommand("delete"))) {
     const pos = dom.selectionStart ?? from;
