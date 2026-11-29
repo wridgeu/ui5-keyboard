@@ -95,32 +95,32 @@ function checkAscii(file, relative) {
 }
 
 /**
- * Records every `getText("KEY"` on one line into `found`, keyed by the first site that
- * asked for it.
+ * Records every literal `getText("KEY", ...)` call in a source file into `found`,
+ * including multiline calls, keyed by the first site that asked for it.
  *
- * Working a line at a time is what makes the comment guard possible: a
- * `getText("EXAMPLE_KEY", ...)` in a doc-block is an example, not a request. Calls whose
- * key is a variable (`getText(entry[0], ...)`) are deliberately invisible here - their
- * keys come from tables this cannot follow, and the parity invariant covers the bundles
- * they read instead.
+ * Comment-only lines (`*` / `//`) are blanked before scanning so JSDoc examples do not
+ * look like live requests. Dynamic calls (`getText(entry[0], ...)`) are deliberately
+ * invisible here - their keys come from tables covered by the bundle parity invariant.
  *
- * @param {string} line one line of TypeScript source
- * @param {string} site `package/path:line`, recorded as where the key was first asked for
+ * @param {string} source full TypeScript/TSX source
+ * @param {string} relPath `packages/<pkg>/<relative>`, recorded as where the key was first asked for
  * @param {Map<string, string>} found key -> first call site
  */
-function collectLineKeys(line, site, found) {
-  const trimmed = line.trim();
-  if (trimmed.startsWith("*") || trimmed.startsWith("//")) return;
+function collectFileKeys(source, relPath, found) {
+  const sanitized = source
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      return trimmed.startsWith("*") || trimmed.startsWith("//") ? "" : line;
+    })
+    .join("\n");
 
-  const CALL = 'getText("';
-  let at = line.indexOf(CALL);
-  while (at !== -1) {
-    const start = at + CALL.length;
-    const end = line.indexOf('"', start);
-    if (end === -1) return; // an unterminated literal is not a key we can name
-    const key = line.slice(start, end);
-    if (!found.has(key)) found.set(key, site);
-    at = line.indexOf(CALL, end);
+  const re = /\bgetText\(\s*"([^"]+)"/g;
+  for (const match of sanitized.matchAll(re)) {
+    const key = match[1];
+    if (!key || found.has(key)) continue;
+    const lineNum = sanitized.slice(0, match.index).split("\n").length;
+    found.set(key, `${relPath}:${lineNum}`);
   }
 }
 
@@ -135,16 +135,15 @@ function collectLineKeys(line, site, found) {
  */
 function collectRequestedKeys(dir, pkg, found = new Map()) {
   for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
-    if (entry.isDirectory() || !entry.name.endsWith(".ts") || entry.name.endsWith(".d.ts")) continue;
+    const isSource = entry.name.endsWith(".ts") || entry.name.endsWith(".tsx");
+    if (entry.isDirectory() || !isSource || entry.name.endsWith(".d.ts")) continue;
     const file = path.join(entry.parentPath, entry.name);
     const relative = path
       .relative(path.join(repoRoot, "packages", pkg), file)
       .split(path.sep)
       .join("/");
     if (relative.startsWith("src/generated/")) continue;
-    readFileSync(file, "utf8")
-      .split("\n")
-      .forEach((line, index) => collectLineKeys(line, `packages/${pkg}/${relative}:${index + 1}`, found));
+    collectFileKeys(readFileSync(file, "utf8"), `packages/${pkg}/${relative}`, found);
   }
   return found;
 }

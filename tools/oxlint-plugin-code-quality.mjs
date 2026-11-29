@@ -200,13 +200,12 @@ const noEmDash = {
         for (const quasi of node.quasis) {
           if (hasFancyDash(quasi.value.raw)) {
             context.report({
-              node,
+              node: quasi,
               messageId: "emDashInString",
               fix(fixer) {
-                return fixer.replaceText(node, context.sourceCode.getText(node).replace(FANCY_DASH_RE, "-"));
+                return fixer.replaceText(quasi, context.sourceCode.getText(quasi).replace(FANCY_DASH_RE, "-"));
               },
             });
-            break;
           }
         }
       },

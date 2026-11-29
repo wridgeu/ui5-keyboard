@@ -371,6 +371,14 @@ reconcile("layouts/", tsBasenames(path.join(webcRoot, "src", "layouts")), LAYOUT
 const webcCore = new Set(tsBasenames(path.join(webcRoot, "src", "core")));
 const sharedCoreNames = tsBasenames(path.join(kioskRoot, "src", "internal")).filter((name) => webcCore.has(name));
 reconcile("internal/ <-> core/", sharedCoreNames, [...CORE_MODULES, ...UNCHECKED_CORE_TWINS]);
+const sharedCoreSet = new Set(sharedCoreNames);
+const staleUncheckedCore = UNCHECKED_CORE_TWINS.filter((name) => !sharedCoreSet.has(name));
+if (staleUncheckedCore.length > 0) {
+  console.error(
+    `Stale UNCHECKED_CORE_TWINS entries (no longer present on both sides): ${staleUncheckedCore.join(", ")}. Remove them from tools/check-twin-drift.mjs.`,
+  );
+  process.exit(1);
+}
 
 // middleware/ is a flat tier under the same path in both packages: every .ts
 // must be a checked pair or explicitly unchecked. Without this a third

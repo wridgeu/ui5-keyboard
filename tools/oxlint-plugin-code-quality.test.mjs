@@ -73,6 +73,11 @@ ruleTester.run("no-em-dash", rule("no-em-dash"), {
       errors: [{ messageId: "emDashInString" }],
     },
     {
+      code: `const s = \`a${EM_DASH}\${x}b${EN_DASH}c\`;`,
+      output: "const s = `a-${x}b-c`;",
+      errors: [{ messageId: "emDashInString" }, { messageId: "emDashInString" }],
+    },
+    {
       code: `// a${EM_DASH}b\nconst s = 1;`,
       output: "// a-b\nconst s = 1;",
       errors: [{ messageId: "emDashInComment" }],
