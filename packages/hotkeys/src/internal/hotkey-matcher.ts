@@ -44,7 +44,7 @@ export default class HotkeyMatcher {
     activeScope: string,
     isInput: boolean,
     popupOpen: boolean,
-    skipInfo: SkipInfo | null,
+    skipInfo: SkipInfo | null | undefined,
   ): HotkeyRegistration | null {
     const eventPath = this._getEventPath(event);
     const pathSet = new Set(eventPath);
@@ -58,65 +58,79 @@ export default class HotkeyMatcher {
       logComponent: LOG_COMPONENT,
     };
 
-    const matched =
-      this._matchOnPath(eventPath, scopesToCheck, matchOpts) ??
-      this._matchCallbackTargets(pathSet, scopesToCheck, matchOpts);
-    if (matched) return matched;
+    for (const scope of scopesToCheck) {
+      const matched = this._matchScopeOnPath(scope, eventPath, pathSet, matchOpts);
+      if (matched) return matched;
+    }
 
     if (skipInfo) this._recordOffPathSkips(pathSet, scopesToCheck, event, skipInfo);
     return null;
   }
 
-  /** Pass 1a: element-target registrations, innermost path node first. */
-  private _matchOnPath(eventPath: EventTarget[], scopes: string[], matchOpts: MatchOptions): HotkeyRegistration | null {
-    for (const scope of scopes) {
-      const bucket = this._index.getBucket(scope);
-      if (!bucket || bucket.targets.size === 0) continue;
+  /**
+   * Match element and callback targets for a single scope along `eventPath`
+   * innermost-first. Resolving callback targets per scope keeps both
+   * scope-first (active before global) and innermost-wins ordering intact.
+   */
+  private _matchScopeOnPath(
+    scope: string,
+    eventPath: EventTarget[],
+    pathSet: ReadonlySet<EventTarget>,
+    matchOpts: MatchOptions,
+  ): HotkeyRegistration | null {
+    const bucket = this._index.getBucket(scope);
+    if (!bucket || (bucket.targets.size === 0 && bucket.callbackTargets.size === 0)) return null;
 
-      // Iterate composedPath from index 0 (innermost) outward
-      for (const node of eventPath) {
-        const regs = this._index.getTargetRegistrations(bucket, node);
-        if (!regs) continue;
+    const callbackByElement =
+      bucket.callbackTargets.size > 0
+        ? this._resolveCallbackTargets(bucket.callbackTargets, pathSet, matchOpts.event, matchOpts.skipInfo)
+        : null;
 
-        const matched = findMatchInScope({ ...matchOpts, registrations: [...regs] });
-        if (matched) return matched;
-      }
+    for (const node of eventPath) {
+      const staticRegs = this._index.getTargetRegistrations(bucket, node);
+      const callbackRegs = callbackByElement?.get(node);
+      if (!staticRegs && !callbackRegs) continue;
+
+      const registrations = [...(staticRegs ?? []), ...(callbackRegs ?? [])];
+      const matched = findMatchInScope({ ...matchOpts, registrations });
+      if (matched) return matched;
     }
     return null;
   }
 
-  /** Pass 1b: callback-target registrations, resolved lazily and matched only with the target on the path. */
-  private _matchCallbackTargets(
+  /** Resolves callback targets for one scope into an element-indexed map, recording off-path skips. */
+  private _resolveCallbackTargets(
+    callbackTargets: ReadonlyMap<HotkeyRegistration, () => Element | null>,
     pathSet: ReadonlySet<EventTarget>,
-    scopes: string[],
-    matchOpts: MatchOptions,
-  ): HotkeyRegistration | null {
-    const { event, skipInfo } = matchOpts;
-    for (const scope of scopes) {
-      const bucket = this._index.getBucket(scope);
-      if (!bucket || bucket.callbackTargets.size === 0) continue;
+    event: KeyboardEvent,
+    skipInfo: SkipInfo | null | undefined,
+  ): Map<EventTarget, HotkeyRegistration[]> | null {
+    let byElement: Map<EventTarget, HotkeyRegistration[]> | null = null;
+    for (const [reg, resolveTarget] of callbackTargets) {
+      let resolved: Element | null;
+      try {
+        resolved = resolveTarget();
+      } catch (error) {
+        Log.warning(`target callback threw for "${reg.normalizedHotkey}": ${error}`, undefined, LOG_COMPONENT);
+        continue;
+      }
 
-      for (const [reg, resolveTarget] of bucket.callbackTargets) {
-        let resolved: Element | null;
-        try {
-          resolved = resolveTarget();
-        } catch (error) {
-          Log.warning(`target callback threw for "${reg.normalizedHotkey}": ${error}`, undefined, LOG_COMPONENT);
-          continue;
+      if (!resolved || !pathSet.has(resolved)) {
+        if (resolved && resolved.isConnected && skipInfo && matchesKeyboardEvent(event, reg.parsedHotkey)) {
+          recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg, this._toRegistrationInfo);
         }
+        continue;
+      }
 
-        if (!resolved || !pathSet.has(resolved)) {
-          if (resolved && skipInfo && matchesKeyboardEvent(event, reg.parsedHotkey)) {
-            recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg, this._toRegistrationInfo);
-          }
-          continue;
-        }
-
-        const matched = findMatchInScope({ ...matchOpts, registrations: [reg] });
-        if (matched) return matched;
+      byElement ??= new Map();
+      const list = byElement.get(resolved);
+      if (list) {
+        list.push(reg);
+      } else {
+        byElement.set(resolved, [reg]);
       }
     }
-    return null;
+    return byElement;
   }
 
   /**
@@ -154,7 +168,7 @@ export default class HotkeyMatcher {
     activeScope: string,
     isInput: boolean,
     popupOpen: boolean,
-    skipInfo: SkipInfo | null,
+    skipInfo: SkipInfo | null | undefined,
   ): HotkeyRegistration | null {
     const matchOpts = {
       event,

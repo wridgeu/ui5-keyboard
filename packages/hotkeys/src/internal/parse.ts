@@ -1,4 +1,4 @@
-import { MODIFIER_ALIASES, MODIFIER_KEYS, MODIFIER_ORDER, normalizeKeyName } from "./constants";
+import { lookupModifierAlias, MODIFIER_KEYS, MODIFIER_ORDER, normalizeKeyName } from "./constants";
 import { Platform } from "../library";
 import { detectPlatform, resolveModifier } from "./platform";
 import type { CanonicalModifier, ParsedHotkey } from "../types";
@@ -64,7 +64,7 @@ export function parseHotkey(hotkey: string, platform?: Platform): ParsedHotkey {
   let key: string | null = null;
 
   for (const part of parts) {
-    const modAlias = MODIFIER_ALIASES[part];
+    const modAlias = lookupModifierAlias(part);
     if (modAlias) {
       const resolved = resolveModifier(modAlias, p);
       modifiers.add(resolved);
@@ -182,7 +182,7 @@ export function convertToModFormat(hotkey: string, platform?: Platform): string 
     return hotkey;
   }
 
-  const modParts = parsed.modifiers.filter((m) => m !== platformMod).map((m) => (m === "Control" ? "Ctrl" : m));
+  const modParts = parsed.modifiers.filter((m) => m !== platformMod);
 
   return ["Mod", ...modParts, parsed.key].join("+");
 }

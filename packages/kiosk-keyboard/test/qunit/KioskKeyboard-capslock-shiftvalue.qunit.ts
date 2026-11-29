@@ -1,7 +1,7 @@
 import CustomLayout from "ui5/kiosk/CustomLayout";
 import KioskKeyboard from "ui5/kiosk/KioskKeyboard";
 import Input from "sap/m/Input";
-import { placeAndWait, waitForRender, tapKey, getRenderedKeyLabel } from "./test-helpers";
+import { placeAndWait, waitForRender, tapKey, getRenderedKeyLabel, getRequiredKeyElement } from "./test-helpers";
 import type { LayoutDefinition } from "ui5/kiosk/types";
 
 // #176: CapsLock is an uppercase mode, not a Shift alias. Integration cover for
@@ -75,4 +75,41 @@ QUnit.test("CapsLock + an accented-letter shiftValue uppercases it", async (asse
   assert.strictEqual(input.getValue(), "É", "CapsLock + e inserts É, keeping accent access");
 
   cleanup(kb, input);
+});
+
+QUnit.test("Shift+Enter (transient Shift) on a digit key emits shiftValue even under CapsLock", async (assert) => {
+  const { kb, input } = await makeKeyboard();
+
+  await engageCapsLock(kb);
+  const digitKey = getRequiredKeyElement(kb, "1");
+  digitKey.focus();
+
+  // Trigger UI5's onsapselectmodifiers with Shift held (transient Shift over CapsLock).
+  (kb as unknown as { onsapselectmodifiers: (e: unknown) => void }).onsapselectmodifiers({
+    target: digitKey,
+    shiftKey: true,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    preventDefault() {},
+  });
+
+  assert.strictEqual(input.getValue(), "١", "Explicit Shift+Enter emits the key's shiftValue despite CapsLock");
+
+  cleanup(kb, input);
+});
+
+QUnit.test("setLayout(null / undefined) resets to default qwerty without throwing", async (assert) => {
+  const kb = new KioskKeyboard({ layout: "numpad" });
+  await placeAndWait(kb);
+  assert.strictEqual(kb.getLayout(), "numpad", "precondition: non-default layout active");
+
+  kb.setLayout(undefined);
+  assert.strictEqual(kb.getLayout(), "qwerty", "setLayout(undefined) restores default qwerty");
+
+  kb.setLayout("numpad");
+  kb.setLayout(null);
+  assert.strictEqual(kb.getLayout(), "qwerty", "setLayout(null) restores default qwerty");
+
+  kb.destroy();
 });

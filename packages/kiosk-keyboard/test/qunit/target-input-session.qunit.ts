@@ -25,7 +25,9 @@ function makeMockElement(dom: HTMLInputElement | HTMLTextAreaElement | null): Ta
     fireEvent(name: string, params: TargetValueEventParameters) {
       fired.push({ name, params });
     },
-    setProperty() {},
+    setProperty(name: string, value: unknown) {
+      if (name === "value" && dom) dom.value = String(value);
+    },
     /** Recorded fireEvent calls for assertions. */
     $fired: fired,
   };
@@ -266,7 +268,7 @@ QUnit.test("Textarea: inserts newline without marking dirty", (assert) => {
   session.handleEnter();
 
   assert.strictEqual(ta.value, "line1\n", "Newline inserted in textarea");
-  assert.strictEqual(mock.$fired.length, 0, "No events fired for textarea Enter");
+  assert.strictEqual(changeEvents(mock).length, 0, "No change events fired for textarea Enter");
 
   // Should NOT be dirty (bypasses insertText's dirty marking)
   const cb = session.captureAndClearDirty();
@@ -461,4 +463,60 @@ QUnit.test("Returns null when target element becomes null after dirty", (assert)
 
   const cb = session.captureAndClearDirty();
   assert.strictEqual(cb, null, "Returns null when element is gone");
+});
+
+QUnit.test("destroy() cancels pending unfocused cursor-sync animation frame", (assert) => {
+  const input = makeInput("abcdef");
+  const mock = makeMockElement(input);
+  const session = new TargetInputSession(() => mock);
+
+  const origRaf = window.requestAnimationFrame;
+  const origCaf = window.cancelAnimationFrame;
+  let scheduledId: number | null = null;
+  let cancelledId: number | null = null;
+  window.requestAnimationFrame = () => {
+    scheduledId = 42;
+    return 42;
+  };
+  window.cancelAnimationFrame = (id) => {
+    cancelledId = id;
+  };
+
+  try {
+    session.insertText("X");
+    assert.strictEqual(scheduledId, 42, "precondition: unfocused edit schedules rAF");
+    session.destroy();
+    assert.strictEqual(cancelledId, 42, "destroy() cancels pending rAF");
+  } finally {
+    window.requestAnimationFrame = origRaf;
+    window.cancelAnimationFrame = origCaf;
+  }
+});
+
+QUnit.test("insertText and handleBackspace sync UI5 setValue for Shadow DOM target inputs", (assert) => {
+  const host = document.createElement("div");
+  const shadow = host.attachShadow({ mode: "open" });
+  const shadowInput = document.createElement("input");
+  shadowInput.type = "text";
+  shadowInput.value = "ab";
+  shadow.appendChild(shadowInput);
+  fixture.appendChild(host);
+
+  let setValueCalls: string[] = [];
+  const mock = makeMockElement(shadowInput);
+  (mock as unknown as { setValue: (v: string) => void }).setValue = (v: string) => {
+    setValueCalls.push(v);
+    shadowInput.value = v;
+  };
+
+  const session = new TargetInputSession(() => mock);
+  session.insertText("c");
+  assert.deepEqual(setValueCalls, ["abc"], "insertText calls setValue on resolved UI5 element across Shadow DOM");
+
+  session.handleBackspace();
+  assert.deepEqual(
+    setValueCalls,
+    ["abc", "ab"],
+    "handleBackspace calls setValue on resolved UI5 element across Shadow DOM",
+  );
 });

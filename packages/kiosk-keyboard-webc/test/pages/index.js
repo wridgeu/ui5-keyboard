@@ -47,7 +47,7 @@ document.querySelectorAll("kiosk-keyboard").forEach((kb) => {
     appendLog(name, `key-press key="${d.key}" shift=${d.shiftKey}`);
   });
   kb.addEventListener("layout-change", (e) => {
-    appendLog(name, `layout-change layout="${e.detail.layout}" autoDetected=${e.detail.autoDetected}`);
+    appendLog(name, `layout-change layout="${e.detail.layout}" reason="${e.detail.reason}"`);
   });
   kb.addEventListener("keyboard-type-change", (e) => {
     appendLog(name, `keyboard-type-change type="${e.detail.keyboardType}"`);

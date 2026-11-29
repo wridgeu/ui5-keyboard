@@ -263,9 +263,10 @@ export interface HotkeyOptions {
   /**
    * Progress callback for intermediate sequence steps.
    * Fires after each intermediate key with progress info.
+   * Pass `null` via `setOptions()` to clear a previously registered callback.
    * Only applies to multi-key sequences. Ignored for single-key hotkeys.
    */
-  onPending?: SequencePendingCallback;
+  onPending?: SequencePendingCallback | null;
 }
 
 /**

@@ -1,6 +1,6 @@
 import type Popover from "@ui5/webcomponents/dist/Popover.js";
 import { KIOSK_KEYBOARD_DOM } from "./dom-contract.js";
-import { keyPositionOf, type KeyPosition } from "./dom-utils.js";
+import { composedContains, getDeepActiveElement, keyPositionOf, type KeyPosition } from "./dom-utils.js";
 
 /**
  * Press-and-hold threshold that opens the accent-variant popup (ms). Kept
@@ -260,9 +260,10 @@ export class VariantPopupController {
             KIOSK_KEYBOARD_DOM.selectors.keyByPosition(state.anchorKey.row, state.anchorKey.col),
           ) ?? null;
       if (!anchor) return;
-      const active = document.activeElement;
+      const active = getDeepActiveElement();
+      const shadowRoot = this._host.getShadowRoot();
       this._returnFocusEl =
-        active instanceof HTMLElement && active !== document.body && active !== this._host.getShadowRoot()?.host
+        active instanceof HTMLElement && active !== document.body && !composedContains(shadowRoot?.host, active)
           ? active
           : null;
       popover.opener = anchor;
@@ -298,12 +299,19 @@ export class VariantPopupController {
 
   /**
    * Focus leaving the popup for a keycap (Shift+Tab onto the roving key) hands the
-   * keys back to the grid, so the session ends there rather than staying open
-   * behind a grid that is now navigating.
+   * keys back to the grid, so the session ends there without hijacking focus back
+   * to `_returnFocusEl` or `anchorKey`.
    */
   onOptionFocusOut(e: FocusEvent): void {
     const to = e.relatedTarget;
-    if (to instanceof Element && to.closest(KIOSK_KEYBOARD_DOM.selectors.keyHook)) this.close();
+    if (to instanceof Element && to.closest(KIOSK_KEYBOARD_DOM.selectors.keyHook)) {
+      const popover = this._popoverEl();
+      if (popover?.open) {
+        popover.removeEventListener("close", this._onPopoverClose);
+        popover.open = false;
+      }
+      this._teardown(false);
+    }
   }
 
   /**

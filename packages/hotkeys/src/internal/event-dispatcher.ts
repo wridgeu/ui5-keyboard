@@ -330,6 +330,16 @@ export default class EventDispatcher {
   // ──────────────────────────────────────────────
 
   /**
+   * Returns true when a keydown event is Windows AltGr character input
+   * (Ctrl+Alt with AltRight held, or `AltGraph` modifier state active).
+   */
+  isAltGrEvent(event: KeyboardEvent): boolean {
+    if (this._platform !== Platform.Windows) return false;
+    if (event.getModifierState("AltGraph")) return true;
+    return event.ctrlKey && event.altKey && this._keyStateTracker.isCodeHeld("AltRight");
+  }
+
+  /**
    * Filters out IME composition, modifier-only presses, and AltGr character
    * input. Returns true if the event should be silently dropped.
    */
@@ -340,15 +350,7 @@ export default class EventDispatcher {
     // Pure modifier key press - not a hotkey attempt
     if (MODIFIER_KEYS.has(event.key)) return true;
 
-    // AltGr guard: on Windows, AltGr sends both ctrlKey+altKey while the right Alt key is held.
-    if (this._platform === Platform.Windows && event.getModifierState("AltGraph")) return true;
-    if (
-      this._platform === Platform.Windows &&
-      event.ctrlKey &&
-      event.altKey &&
-      this._keyStateTracker.isCodeHeld("AltRight")
-    )
-      return true;
+    if (this.isAltGrEvent(event)) return true;
 
     return false;
   }

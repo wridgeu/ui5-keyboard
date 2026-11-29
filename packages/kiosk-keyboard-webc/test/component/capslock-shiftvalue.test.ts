@@ -52,4 +52,13 @@ describe("CapsLock is uppercase-mode, not a Shift alias (#176)", () => {
     requireKey(kb, "e").click();
     expect(input.value, "CapsLock + e inserts É, keeping accent access").to.equal("É");
   });
+
+  it("Shift+Click (transient Shift) on a digit key emits shiftValue even under CapsLock", async () => {
+    const { kb, input } = await setupWithLayout(LAYOUT);
+
+    await engageCapsLock(kb);
+    requireKey(kb, "1").dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, shiftKey: true }));
+
+    expect(input.value, "Explicit Shift+Click emits the key's shiftValue despite CapsLock").to.equal("١");
+  });
 });

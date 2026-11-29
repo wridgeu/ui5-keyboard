@@ -150,6 +150,19 @@ QUnit.test("Route with empty/undefined name removes the route scope", (assert) =
   // Fire route with undefined name
   router.fireRouteMatchedUndefined();
   assert.strictEqual(manager.getActiveScope(), GLOBAL_SCOPE, "Scope reset to global when route name is undefined");
+
+  // Whitespace-only route name resets to global instead of throwing
+  router.fireRouteMatched("main");
+  router.fireRouteMatched("   ");
+  assert.strictEqual(
+    manager.getActiveScope(),
+    GLOBAL_SCOPE,
+    "Scope reset to global when route name is whitespace-only",
+  );
+
+  // Padded route name is trimmed cleanly
+  router.fireRouteMatched("  detail  ");
+  assert.strictEqual(manager.getActiveScope(), "detail", "Padded route name is trimmed");
 });
 
 QUnit.test("destroyAll detaches router integration and releases the route scope", (assert) => {

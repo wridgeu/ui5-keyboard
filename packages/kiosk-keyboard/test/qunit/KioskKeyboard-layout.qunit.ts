@@ -613,6 +613,23 @@ QUnit.test("getBaseLayout tracks last non-secondary layout", async (assert) => {
   kb.destroy();
 });
 
+QUnit.test('explicit layout: "qwerty" overrides a non-qwerty locale default at construction', async (assert) => {
+  const prevLang = Localization.getLanguage();
+  Localization.setLanguage("de");
+  let kb: KioskKeyboard | null = null;
+  try {
+    kb = new KioskKeyboard({ layout: "qwerty" });
+    await placeAndWait(kb);
+
+    assert.strictEqual(kb.getLayout(), "qwerty", "getLayout() returns explicit qwerty");
+    assert.strictEqual(kb.getEffectiveLayout(), "qwerty", "getEffectiveLayout() renders qwerty, not qwertz-de");
+    assert.strictEqual(kb.getBaseLayout(), "qwerty", "getBaseLayout() tracks qwerty, not qwertz-de");
+  } finally {
+    kb?.destroy();
+    Localization.setLanguage(prevLang);
+  }
+});
+
 QUnit.test("resetLayout returns from secondary layout to base", async (assert) => {
   const kb = new KioskKeyboard();
   kb.setLayout("qwertz-de");

@@ -785,7 +785,41 @@ QUnit.test("applyFocusInfo restores focus to previously focused key", async (ass
   );
   assert.strictEqual(document.activeElement, restoredEl, "Focus restored to previously focused key");
   assert.strictEqual(restoredEl!.getAttribute("tabindex"), "0", "Restored key has tabindex=0");
+  assert.strictEqual(getFocusableKeys(kb).length, 1, "Exactly one key holds tabindex=0 after applyFocusInfo");
+  assert.deepEqual(
+    (kb.getFocusInfo() as { lastFocusedKey: KeyPosition }).lastFocusedKey,
+    info.lastFocusedKey,
+    "getFocusInfo stays synced with restored key",
+  );
 
+  kb.destroy();
+});
+
+QUnit.test("PhysicalKeyHighlight ignores physical keys when keyboard is disabled", async (assert) => {
+  const input = new Input();
+  input.placeAt("qunit-fixture");
+  const kb = new KioskKeyboard({ controls: [input.getId()] });
+  await placeAndWait(kb);
+
+  const inputDom = input.getFocusDomRef() as HTMLElement;
+  inputDom.focus();
+  await nextUIUpdate();
+
+  kb.setEnabled(false);
+  await waitForRender();
+
+  inputDom.dispatchEvent(new KeyboardEvent("keydown", { key: "a", shiftKey: true, bubbles: true }));
+  assert.notOk(
+    getRequiredKeyElement(kb, "a").classList.contains(DOM.classes.keyHighlight),
+    "Disabled keyboard does not highlight key on physical keydown",
+  );
+  await waitForRender();
+  assert.notOk(
+    getRequiredKeyElement(kb, "{shift}").classList.contains(DOM.classes.keyShiftActive),
+    "Disabled keyboard does not sync Shift state from physical keydown",
+  );
+
+  input.destroy();
   kb.destroy();
 });
 

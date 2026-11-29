@@ -1,6 +1,7 @@
 <mvc:View
     controllerName="demo.hotkeys.controller.KioskI18nExtensibility"
     xmlns:mvc="sap.ui.core.mvc"
+    xmlns:core="sap.ui.core"
     xmlns="sap.m"
     xmlns:kiosk="ui5.kiosk">
     <Page titleAlignment="Center" title="i18n Extensibility Demo" showNavButton="true" navButtonPress=".onNavBack" class="sapUiContentPadding">
@@ -17,7 +18,8 @@
             <!-- i18n Mode selector -->
             <Panel headerText="i18n Mode" class="sapUiSmallMarginBottom">
                 <VBox class="sapUiSmallMargin">
-                    <SegmentedButton id="i18nModeSegments" width="100%" contentMode="ContentFit" selectedKey="{i18nDemo>/activeMode}" selectionChange=".onModeChange">
+                    <core:InvisibleText id="i18nModeLabel" text="i18n Mode" />
+                    <SegmentedButton id="i18nModeSegments" width="100%" contentMode="ContentFit" ariaLabelledBy="i18nModeLabel" selectedKey="{i18nDemo>/activeMode}" selectionChange=".onModeChange">
                         <items>
                             <SegmentedButtonItem key="default" text="Default" />
                             <SegmentedButtonItem key="french" text="French" />

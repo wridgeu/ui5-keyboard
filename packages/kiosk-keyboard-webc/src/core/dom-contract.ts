@@ -157,7 +157,7 @@ export const KIOSK_KEYBOARD_DOM = Object.freeze({
    * `<kiosk-keyboard>` to forward every part to the outer host:
    *
    * ```js
-   * import KioskKeyboard from "kiosk-keyboard-webc/dist/KioskKeyboard.js";
+   * import KioskKeyboard from "kiosk-keyboard-webc";
    * this.shadowRoot.querySelector('kiosk-keyboard')
    *   .setAttribute('exportparts', KioskKeyboard.DOM.exportParts);
    * ```

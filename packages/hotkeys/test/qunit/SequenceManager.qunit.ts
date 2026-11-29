@@ -599,6 +599,24 @@ QUnit.test("setOptions: update preventDefault", (assert) => {
   assert.notOk(event.defaultPrevented, "Default not prevented on final key after setOptions");
 });
 
+QUnit.test("setOptions: passing onPending: null clears previous callback", (assert) => {
+  const manager = createHotkeyManager();
+  let pendingCount = 0;
+  const handle = manager.register("G E", () => {}, {
+    onPending: () => {
+      pendingCount++;
+    },
+  });
+
+  fireKey("g");
+  assert.strictEqual(pendingCount, 1, "Initial onPending fires on intermediate step");
+  clock.tick(1500);
+
+  handle.setOptions({ onPending: null });
+  fireKey("g");
+  assert.strictEqual(pendingCount, 1, "Cleared onPending no longer fires after setOptions({ onPending: null })");
+});
+
 QUnit.test("setOptions: update stopPropagation", (assert) => {
   const manager = createHotkeyManager();
   let finalKeyPropagated = false;

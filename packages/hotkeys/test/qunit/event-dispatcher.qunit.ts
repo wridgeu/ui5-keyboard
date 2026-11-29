@@ -678,8 +678,94 @@ QUnit.test("Target-scoped: target = document degrades to untargeted registration
     { target: documentNode as Element },
   );
 
+  const info = manager.getRegistrations().find((r) => r.normalizedHotkey === "F5");
+  assert.strictEqual(
+    info?.hasTarget,
+    false,
+    "Non-Element target (document) degrades to untargeted (hasTarget === false)",
+  );
+
   fireKey("F5");
   assert.ok(fired, "Registration fires as untargeted after document target degradation");
+});
+
+QUnit.test("Callback target: active-scope callback target beats global static target", (assert) => {
+  const el = document.createElement("div");
+  fixture.appendChild(el);
+
+  const calls: string[] = [];
+  manager.register("F5", () => calls.push("global-static"), { target: el });
+  manager.register("F5", () => calls.push("active-callback"), { scope: "editor", target: () => el });
+
+  manager.pushScope("editor");
+  fireKeyOn(el, "F5");
+
+  assert.deepEqual(calls, ["active-callback"], "Active-scope callback target wins over global static target");
+});
+
+QUnit.test("Callback target: inner callback target beats outer static and outer callback targets", (assert) => {
+  const outer = document.createElement("div");
+  const inner = document.createElement("div");
+  outer.appendChild(inner);
+  fixture.appendChild(outer);
+
+  const calls: string[] = [];
+  // Register outer callback and outer static BEFORE inner callback to prove DOM nesting beats registration order.
+  manager.register("F5", () => calls.push("outer-callback"), { target: () => outer });
+  manager.register("F5", () => calls.push("outer-static"), { target: outer });
+  manager.register("F5", () => calls.push("inner-callback"), { target: () => inner });
+
+  fireKeyOn(inner, "F5");
+
+  assert.deepEqual(calls, ["inner-callback"], "Innermost callback target wins over outer targets");
+});
+
+QUnit.test("Callback target: detached element does not record TargetMismatch", (assert) => {
+  const detached = document.createElement("div");
+  const reasons: string[] = [];
+  manager.setUnhandledHandler((ctx) => {
+    reasons.push(ctx.reason);
+  });
+  manager.register("F5", () => {}, { target: () => detached });
+
+  fireKey("F5");
+  assert.deepEqual(reasons, ["no_match"], "Detached callback target reports no_match instead of target_mismatch");
+});
+
+QUnit.test("AltGraph key press is ignored as a modifier on Linux", (assert) => {
+  const linuxManager = createHotkeyManager(Platform.Linux);
+  const unhandled: string[] = [];
+  linuxManager.setUnhandledHandler((ctx) => {
+    unhandled.push(ctx.reason);
+  });
+
+  fireKey("AltGraph");
+  assert.deepEqual(unhandled, [], "Bare AltGraph does not emit UnhandledReason.NoMatch on Linux");
+  linuxManager.destroy();
+});
+
+QUnit.test("FocusFallbackTracker tracks focus inside an open Shadow DOM", (assert) => {
+  const host = document.createElement("div");
+  const shadow = host.attachShadow({ mode: "open" });
+  const innerBtn = document.createElement("button");
+  shadow.appendChild(innerBtn);
+  fixture.appendChild(host);
+
+  let fired = false;
+  manager.register(
+    "Escape",
+    () => {
+      fired = true;
+    },
+    { target: innerBtn },
+  );
+
+  // Focus inside the shadow tree, then blur to document.body and press Escape on document.body
+  innerBtn.focus();
+  innerBtn.blur();
+  fireKeyOn(document.body, "Escape");
+
+  assert.ok(fired, "Shadow DOM target receives Escape focus fallback");
 });
 
 // ──────────────────────────────────────────────
@@ -1254,10 +1340,6 @@ QUnit.test("removeGenericRootId restores normal behavior for element", (assert) 
   assert.notOk(targetFired, "Target-scoped hotkey does NOT fire after removeGenericRootId");
   assert.ok(untargetedFired, "Untargeted handler fires instead");
 });
-
-// ──────────────────────────────────────────────
-// Disconnected activeElement guard
-// ──────────────────────────────────────────────
 
 // ──────────────────────────────────────────────
 // targetIdIndex merge dedup

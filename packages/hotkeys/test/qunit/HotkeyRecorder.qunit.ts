@@ -1,4 +1,5 @@
 import HotkeyRecorder from "ui5/hotkeys/HotkeyRecorder";
+import { Platform } from "ui5/hotkeys/library";
 import type HotkeyManager from "ui5/hotkeys/HotkeyManager";
 import { createHotkeyManager, destroyHotkeyManager, fireKey } from "./test-helpers";
 
@@ -345,4 +346,74 @@ QUnit.test("Key state tracks during recording", (assert) => {
   assert.ok(tracker.isKeyHeld("Control"), "Control is tracked during recording");
 
   recorder.stop();
+});
+
+QUnit.test("cancel() is a no-op when not recording", (assert) => {
+  let cancelCount = 0;
+  const recorder = createRecorder({
+    onRecord: () => {},
+    onCancel: () => {
+      cancelCount++;
+    },
+  });
+
+  recorder.cancel();
+  assert.strictEqual(cancelCount, 0, "cancel() before start() does not invoke onCancel");
+
+  recorder.start();
+  recorder.cancel();
+  recorder.cancel();
+  assert.strictEqual(cancelCount, 1, "Second cancel() after stopping does not invoke onCancel again");
+});
+
+QUnit.test("Modified Escape records instead of cancelling", (assert) => {
+  let recorded: string | null = null;
+  let cancelled = false;
+  const recorder = createRecorder({
+    onRecord: (hk) => {
+      recorded = hk;
+    },
+    onCancel: () => {
+      cancelled = true;
+    },
+  });
+
+  recorder.start();
+  fireKey("Escape", { ctrlKey: true });
+
+  assert.notOk(cancelled, "Ctrl+Escape does not cancel recording");
+  assert.strictEqual(recorded, "Control+Escape", "Ctrl+Escape is recorded");
+});
+
+QUnit.test("Ignores IME (isComposing / Process), Dead keys, AltGraph, and Windows AltGr", (assert) => {
+  destroyHotkeyManager();
+  manager = createHotkeyManager(Platform.Windows);
+  let recorded: string | null = null;
+  const recorder = createRecorder({
+    onRecord: (hk) => {
+      recorded = hk;
+    },
+  });
+
+  recorder.start();
+
+  // IME composing, Process, Dead, and AltGraph should all be ignored
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "a", isComposing: true, bubbles: true, cancelable: true }),
+  );
+  fireKey("Process");
+  fireKey("Dead");
+  fireKey("AltGraph");
+
+  // Windows AltGr: hold AltRight then press Ctrl+Alt+@
+  fireKey("AltGraph", { code: "AltRight", ctrlKey: true, altKey: true });
+  fireKey("@", { code: "KeyQ", ctrlKey: true, altKey: true });
+
+  assert.strictEqual(recorded, null, "None of IME/Dead/AltGraph/AltGr recorded a hotkey");
+  assert.ok(recorder.isRecording, "Recorder stays armed waiting for a valid action key");
+
+  // Release AltRight and record a real hotkey
+  document.dispatchEvent(new KeyboardEvent("keyup", { key: "AltGraph", code: "AltRight", bubbles: true }));
+  fireKey("k", { ctrlKey: true });
+  assert.strictEqual(recorded, "Control+K", "Subsequent normal combo records cleanly");
 });

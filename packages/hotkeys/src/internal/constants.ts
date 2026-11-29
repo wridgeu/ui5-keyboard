@@ -1,12 +1,12 @@
 import type { CanonicalModifier } from "../types";
 
 /**
- * Set of the four modifier key names as reported by `KeyboardEvent.key`.
+ * Set of modifier key names as reported by `KeyboardEvent.key`.
  * Used to filter out modifier-only presses in event guards.
  *
  * @since 0.1.0
  */
-export const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Control", "Shift", "Alt", "Meta"]);
+export const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph"]);
 
 /**
  * Canonical modifier order for normalization: Control, Alt, Shift, Meta.
@@ -23,6 +23,7 @@ export const MODIFIER_ORDER: readonly CanonicalModifier[] = ["Control", "Alt", "
  */
 export const MODIFIER_ALIASES: Readonly<Record<string, CanonicalModifier | "Mod">> = {
   Control: "Control",
+  control: "Control",
   Ctrl: "Control",
   ctrl: "Control",
   Shift: "Shift",
@@ -34,11 +35,21 @@ export const MODIFIER_ALIASES: Readonly<Record<string, CanonicalModifier | "Mod"
   Meta: "Meta",
   meta: "Meta",
   Command: "Meta",
+  command: "Meta",
   Cmd: "Meta",
   cmd: "Meta",
   Mod: "Mod",
   mod: "Mod",
 };
+
+const MODIFIER_ALIASES_LOWER: Readonly<Record<string, CanonicalModifier | "Mod">> = Object.fromEntries(
+  Object.entries(MODIFIER_ALIASES).map(([alias, canonical]) => [alias.toLowerCase(), canonical]),
+);
+
+/** Case-insensitive lookup for a modifier token. */
+export function lookupModifierAlias(token: string): CanonicalModifier | "Mod" | undefined {
+  return MODIFIER_ALIASES[token] ?? MODIFIER_ALIASES_LOWER[token.toLowerCase()];
+}
 
 /**
  * Maps common key name aliases to their canonical `event.key` values.

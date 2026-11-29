@@ -1,3 +1,4 @@
+import type { Router$RouteMatchedEvent } from "sap/ui/core/routing/Router";
 import KioskKeyboard from "ui5/kiosk/KioskKeyboard";
 import type { KioskKeyboard$KeyPressEvent } from "ui5/kiosk/KioskKeyboard";
 import { Scope } from "../constants";
@@ -23,6 +24,7 @@ export default class KioskMultiKeyboard extends BaseController {
     stateModel.setProperty("/sharedInputModeState", "Information");
     stateModel.setProperty("/sharedExpectation", "Expected inputmode: email (all keyboards closed).");
     stateModel.setProperty("/sharedLastAction", "Last action: none");
+    this.getRouter().attachRouteMatched(this._onRouteMatched, this);
   }
 
   override onAfterRendering(): void {
@@ -78,11 +80,29 @@ export default class KioskMultiKeyboard extends BaseController {
   }
 
   onNavBack(): void {
-    this._closeSharedKeyboards();
+    this._setKeyboardRouteActive(false);
     this.getRouter().navTo(Scope.KioskHub);
   }
 
   override onExit(): void {
+    this.getRouter().detachRouteMatched(this._onRouteMatched, this);
+    this._setKeyboardRouteActive(false);
+  }
+
+  private _onRouteMatched(event: Router$RouteMatchedEvent): void {
+    this._setKeyboardRouteActive(event.getParameter("name") === Scope.KioskMultiKeyboard);
+  }
+
+  private _setKeyboardRouteActive(active: boolean): void {
+    // SAFETY: KioskMultiKeyboard.view.xml declares searchKeyboard as a ui5.kiosk.KioskKeyboard.
+    const searchKb = this.byId("searchKeyboard") as KioskKeyboard | undefined;
+    if (active) {
+      searchKb?.setAutoShow(true);
+      return;
+    }
+
+    searchKb?.close();
+    searchKb?.setAutoShow(false);
     this._closeSharedKeyboards();
   }
 

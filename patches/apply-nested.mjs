@@ -69,7 +69,7 @@ for (const target of nodeModulesDirs.flatMap((dir) => nestedPaths.map((p) => joi
   // could mix incompatible parser internals: skip and warn so the mismatch gets
   // resolved (rebase the patch or align the versions).
   const targetVersion = readVendoredLessVersion(target);
-  if (targetVersion !== sourceVersion) {
+  if (!sourceVersion || targetVersion !== sourceVersion) {
     console.warn(
       `less-openui5 patch: skipped ${target} (vendored LESS ${targetVersion ?? "unknown"} differs from hoisted ${sourceVersion ?? "unknown"}); align the versions or rebase the patch.`,
     );

@@ -1212,4 +1212,24 @@ describe("kiosk-keyboard - accent-variant popup", () => {
     expect(popupEl(kb)!.hasAttribute("lang"), "Latin variants stay in the UI language").to.be.false;
     pointerUp();
   });
+
+  it("closing on focusout to a keycap (Shift+Tab) keeps focus on that keycap instead of returning it to the input", async () => {
+    const { kb, input } = await setupWithLayout(VARIANT_LAYOUT);
+    input.focus();
+
+    rightClick(requireKey(kb, "a"));
+    await waitUntil(() => popoverEl(kb)?.open === true, "precondition: popup opened");
+    const firstOption = popupEl(kb)!.querySelector<HTMLElement>(DOM.selectors.variantOptionByIndex(0))!;
+    await waitUntil(() => kb.shadowRoot!.activeElement === firstOption, "precondition: option holds focus");
+
+    const sKey = requireKey(kb, "s");
+    // Simulate Shift+Tab leaving the option for another keycap: onOptionFocusOut must
+    // close synchronously WITHOUT calling input.focus() to steal focus back to the input.
+    firstOption.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: sKey }));
+    expect(document.activeElement, "onOptionFocusOut does not hijack focus back to the input").to.not.equal(input);
+    await renderFinished();
+
+    expect(popupEl(kb), "popup closed on focusout to keycap").to.not.exist;
+    expect(document.activeElement, "focus did not return to the input after render").to.not.equal(input);
+  });
 });

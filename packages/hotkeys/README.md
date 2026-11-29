@@ -364,20 +364,20 @@ Whitespace separates the steps of a [sequence](#sequences), so it cannot appear 
 
 ### Registration Options
 
-| Option             | Type                                         | Default        | Description                                                                                      |
-| ------------------ | -------------------------------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
-| `enabled`          | `boolean \| () => boolean`                   | `true`         | Whether the registration is active. Functions are evaluated on every keypress.                   |
-| `preventDefault`   | `boolean`                                    | `true`         | Call `event.preventDefault()` on match                                                           |
-| `stopPropagation`  | `boolean`                                    | `true`         | Call `event.stopPropagation()` on match                                                          |
-| `ignoreInputs`     | `boolean \| "auto"`                          | `"auto"`       | Suppress in text fields. `"auto"` suppresses single keys but allows Ctrl/Meta combos and Escape. |
-| `scope`            | `string`                                     | `"__global__"` | Scope this hotkey belongs to. Use `GLOBAL_SCOPE` constant. Must be non-empty if provided.        |
-| `description`      | `string`                                     | `""`           | Human-readable description for cheatsheets                                                       |
-| `ignoreRepeat`     | `boolean`                                    | `true`         | Ignore held-key repeat events                                                                    |
-| `suppressInPopups` | `boolean`                                    | `true`         | Suppress when a UI5 popup (dialog or popover) is open                                            |
-| `conflictBehavior` | `ConflictBehavior`                           | `"warn"`       | How to handle duplicate registrations                                                            |
-| `target`           | `Element \| (() => Element \| null) \| null` | `null`         | Bind to a specific element instead of the document                                               |
-| `timeout`          | `number`                                     | `1000`         | Sequences only: timeout in ms between keys before the sequence resets                            |
-| `onPending`        | `SequencePendingCallback`                    | -              | Sequences only: callback fired after each intermediate key match with progress info              |
+| Option             | Type                                         | Default        | Description                                                                                              |
+| ------------------ | -------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
+| `enabled`          | `boolean \| () => boolean`                   | `true`         | Whether the registration is active. Functions are evaluated on every keypress.                           |
+| `preventDefault`   | `boolean`                                    | `true`         | Call `event.preventDefault()` on match                                                                   |
+| `stopPropagation`  | `boolean`                                    | `true`         | Call `event.stopPropagation()` on match                                                                  |
+| `ignoreInputs`     | `boolean \| "auto"`                          | `"auto"`       | Suppress in text fields. `"auto"` suppresses single keys but allows Ctrl/Meta combos and Escape.         |
+| `scope`            | `string`                                     | `"__global__"` | Scope this hotkey belongs to. Use `GLOBAL_SCOPE` constant. Must be non-empty if provided.                |
+| `description`      | `string`                                     | `""`           | Human-readable description for cheatsheets                                                               |
+| `ignoreRepeat`     | `boolean`                                    | `true`         | Ignore held-key repeat events                                                                            |
+| `suppressInPopups` | `boolean`                                    | `true`         | Suppress when a UI5 popup (dialog or popover) is open                                                    |
+| `conflictBehavior` | `ConflictBehavior`                           | `"warn"`       | How to handle duplicate registrations                                                                    |
+| `target`           | `Element \| (() => Element \| null) \| null` | `null`         | Bind to a specific element instead of the document                                                       |
+| `timeout`          | `number`                                     | `1000`         | Sequences only: timeout in ms between keys before the sequence resets                                    |
+| `onPending`        | `SequencePendingCallback \| null`            | `null`         | Sequences only: callback fired after each intermediate key match; pass `null` to `setOptions()` to clear |
 
 ### Registration Handle
 
@@ -691,16 +691,17 @@ The callback receives a read-only `UnhandledContext`:
 Bind a hotkey to a specific DOM element instead of the entire document:
 
 ```ts
-const panel = this.byId("editorPanel").getDomRef();
-
+// Static element or lazy callback (recommended for UI5 controls whose DOM re-renders)
 manager.register("Mod+S", () => savePanel(), {
-  target: panel,
+  target: () => this.byId("editorPanel")?.getDomRef() ?? null,
   scope: "editor",
   description: "Save panel content",
 });
 
-// This hotkey only fires when the event's composedPath() includes the panel element.
-// For nested targets with the same key, the innermost match fires.
+// This hotkey only fires when the event's composedPath() includes the target element.
+// Matching is scope-first (active scope before global) and innermost-wins along
+// composedPath() across both static and callback targets.
+// Non-Element values passed at runtime (e.g. document) degrade to untargeted.
 // A target-scoped match with stopPropagation: true (the default) prevents
 // document-level handlers for the same key from firing.
 // Scopes still apply - both target and scope must match.
@@ -847,15 +848,15 @@ recorder.start();
 
 // The recorder auto-stops after capturing one hotkey.
 // Special behavior:
-//   Escape        → cancel (calls onCancel)
-//   Backspace/Del → clear (calls onRecord(""))
-//   Modifier-only → waits for an action key
-//   Any combo     → records and auto-stops
+//   Escape (unmodified)        → cancel (calls onCancel); modified Escape (e.g. Ctrl+Escape) records
+//   Backspace/Del (unmodified) → clear (calls onRecord(""))
+//   Modifier-only / IME / Dead / AltGr → ignored (waits for an action key)
+//   Any other combo            → records and auto-stops
 
 // Manual stop (no callbacks fired)
 recorder.stop();
 
-// Stop and fire onCancel - what Escape does internally
+// Stop and fire onCancel (no-op if not currently recording)
 recorder.cancel();
 
 // Clean up when done
@@ -955,9 +956,11 @@ import { Platform } from "ui5/hotkeys/library";
 
 // macOS: uses symbols without separators
 formatForDisplay("Mod+Shift+S", Platform.Mac); // "⇧⌘S"
+formatForDisplay("Mod+K Mod+S", Platform.Mac); // "⌘K ⌘S"
 
 // Windows/Linux: uses text labels with "+"
 formatForDisplay("Mod+Shift+S", Platform.Windows); // "Ctrl+Shift+S"
+formatForDisplay("Mod+K Mod+S", Platform.Windows); // "Ctrl+K Ctrl+S"
 formatForDisplay("Meta+K", Platform.Windows); // "Win+K" (Meta renders as "Win" on Windows/Linux)
 ```
 
@@ -1061,7 +1064,7 @@ const custom: Hotkey = "Ctrl+Shift+Alt+F13";
 
 Supported key categories: Letters (A-Z), Digits (0-9), Function keys (F1-F24), Special keys (Escape, Enter, Space, Tab, Backspace, Delete, arrows, etc.), Punctuation (+, -, =, etc.).
 
-Supported modifier prefixes: `Ctrl`, `Control`, `Shift`, `Alt`, `Meta`, `Mod`, `Cmd`, `Command`, `Option`.
+Supported modifier prefixes (parsed case-insensitively at runtime): `Ctrl`, `Control`, `Shift`, `Alt`, `Meta`, `Mod`, `Cmd`, `Command`, `Option`.
 
 ## Further Reading
 

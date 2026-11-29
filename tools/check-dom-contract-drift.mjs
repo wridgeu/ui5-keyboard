@@ -169,6 +169,14 @@ function checkAttributeParity(spec) {
     else if (kv !== undefined && kv !== wv)
       errors.push(`attributes: CORE "${k}" differs (kiosk "${kv}" vs webc "${wv}")`);
   }
+  for (const k of spec.kioskOnly) {
+    if (kiosk.attributes[k] === undefined)
+      errors.push(`attributes: kioskOnly "${k}" is no longer in kiosk.attributes; remove it from ATTR_PARITY.`);
+  }
+  for (const k of spec.webcOnly) {
+    if (webc.attributes[k] === undefined)
+      errors.push(`attributes: webcOnly "${k}" is no longer in webc.attributes; remove it from ATTR_PARITY.`);
+  }
   for (const k of Object.keys(kiosk.attributes)) {
     if (!kioskAllowed.has(k))
       errors.push(

@@ -30,7 +30,7 @@
    can be scrolled above the fixed-position keyboard.
    Must outrank .sapMPage.sapUiContentPadding > section, which UI5 and the
    phone-width rules below set via the padding shorthand. */
-.sapMPage.sapUiContentPadding.demoDockedPage > section {
+.demoHotkeysApp .sapMPage.sapUiContentPadding.demoDockedPage > section {
   padding-bottom: 22rem;
 }
 
@@ -39,16 +39,16 @@
    (WCAG 2.2 SC 2.5.8). Reclaim the padding and tighten the keyboard's own
    spacing through its public CSS variables so the keys keep their tap area. */
 @media (max-width: 600px) {
-  .sapMPage.sapUiContentPadding > section {
+  .demoHotkeysApp .sapMPage.sapUiContentPadding > section {
     padding: 0.5rem;
   }
 
   /* UI5 declares this utility class `!important`, so overriding it needs the same. */
-  .sapUiSmallMargin {
+  .demoHotkeysApp .sapUiSmallMargin {
     margin: 0.5rem !important;
   }
 
-  .sapMPanelContent .ui5KioskKeyboard {
+  .demoHotkeysApp .sapMPanelContent .ui5KioskKeyboard {
     --ui5KioskKeyboard-padding: 0.25rem;
   }
 }
@@ -58,15 +58,15 @@
    24px target on a 320px screen at all - 12 keys plus their gaps is 310px, leaving
    nothing for the page - which is what the library's compact row variants exist for. */
 @media (max-width: 400px) {
-  .sapMPage.sapUiContentPadding > section {
+  .demoHotkeysApp .sapMPage.sapUiContentPadding > section {
     padding: 0.25rem;
   }
 
-  .sapUiSmallMargin {
+  .demoHotkeysApp .sapUiSmallMargin {
     margin: 0.25rem !important;
   }
 
-  .sapMPanelContent .ui5KioskKeyboard {
+  .demoHotkeysApp .sapMPanelContent .ui5KioskKeyboard {
     --ui5KioskKeyboard-padding: 0.125rem;
   }
 }

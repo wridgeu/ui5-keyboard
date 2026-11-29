@@ -60,7 +60,7 @@
       }
     },
     {
-      "files": ["packages/*/src/**/*.ts"],
+      "files": ["packages/*/src/**/*.ts", "packages/*/src/**/*.tsx"],
       "rules": {
         "no-await-in-loop": "warn",
         "no-console": [

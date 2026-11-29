@@ -32,6 +32,7 @@ export type HighlightedKey = KeyPosition & { readonly value: string };
 
 interface PhysicalKeyHighlightHost {
   getDomRef(): globalThis.Element | null;
+  getEnabled(): boolean;
 }
 
 /**
@@ -78,11 +79,21 @@ export default class PhysicalKeyHighlight {
   detach(): void {
     // A key still down when the target changes never delivers its keyup here,
     // so the highlight is dropped now rather than left for a later render to paint.
-    this._clearHighlight();
+    this.clearHighlight();
     if (!this._targetId) return;
     const prev = Element.getElementById(this._targetId);
     if (prev) prev.removeEventDelegate(this._delegation);
     this._targetId = null;
+  }
+
+  /** Clear any active highlight (e.g. when the keyboard is disabled or detached). */
+  clearHighlight(): void {
+    this._highlightedKey = null;
+    const dom = this._host.getDomRef();
+    if (!dom) return;
+    dom.querySelectorAll(`.${KIOSK_KEYBOARD_DOM.classes.keyHighlight}`).forEach((el) => {
+      el.classList.remove(KIOSK_KEYBOARD_DOM.classes.keyHighlight);
+    });
   }
 
   /**
@@ -91,6 +102,7 @@ export default class PhysicalKeyHighlight {
    * delegates to visual key highlighting.
    */
   private _onPhysicalKey(event: DelegatedKeyboardEvent, down: boolean): void {
+    if (!this._host.getEnabled()) return;
     // UI5 event delegation wraps the native event; unwrap to access
     // getModifierState which is not forwarded to the wrapper.
     const native = event.originalEvent ?? event;
@@ -106,7 +118,7 @@ export default class PhysicalKeyHighlight {
     if (!dom) return;
 
     if (!add) {
-      this._clearHighlight();
+      this.clearHighlight();
       return;
     }
 
@@ -121,19 +133,6 @@ export default class PhysicalKeyHighlight {
       const value = el.getAttribute(KIOSK_KEYBOARD_DOM.attributes.key);
       this._highlightedKey = position && value !== null ? { ...position, value } : null;
     }
-  }
-
-  /**
-   * Drop every highlight. When Shift releases before the character key, keyup
-   * reports the unshifted value (e.g. "2" not "@"), so a targeted removal would
-   * miss the shifted key's highlight.
-   */
-  private _clearHighlight(): void {
-    this._host
-      .getDomRef()
-      ?.querySelectorAll<HTMLElement>(`.${KIOSK_KEYBOARD_DOM.classes.keyHighlight}`)
-      .forEach((el) => el.classList.remove(KIOSK_KEYBOARD_DOM.classes.keyHighlight));
-    this._highlightedKey = null;
   }
 
   /** The key the physical keyboard currently holds down. */
