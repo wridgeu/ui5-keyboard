@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { CHROMIUM_ARGS, DESKTOP_VIEWPORT, ui5ServeWebServer } from "./playwright.shared.js";
 
 /**
- * Config for generating the README theme screenshots (docs/kiosk/images) on
+ * Config for generating the README theme screenshots (docs/images) on
  * demand via `npm run test:e2e:docs`. Kept separate from the regression config
  * because it writes doc assets rather than comparing snapshots.
  */

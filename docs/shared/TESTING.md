@@ -261,6 +261,7 @@ npm run test:kiosk:e2e:docs       # Regenerate README kiosk screenshots
 npm run test:kiosk-webc           # Kiosk webc unit tests (Vitest)
 npm run test:kiosk-webc:component # Kiosk webc integration tests (Web Test Runner)
 npm run test:kiosk-webc:e2e       # Kiosk webc e2e (Playwright)
+npm run test:kiosk-webc:e2e:docs  # Regenerate README webc and key-type screenshots
 npm run test:qunit                # All QUnit (hotkeys + kiosk)
 npm run test:coverage -w packages/kiosk-keyboard-webc # Coverage (webc only)
 ```

@@ -5,9 +5,9 @@ import { KIOSK_KEYBOARD_DOM as DOM } from "../../src/internal/dom-contract.js";
 
 // Generates the full-size inline-keyboard images used in the README, one per
 // theme. Not a regression test: run on demand via `npm run test:e2e:docs`
-// (playwright.docs.config.ts), it writes into docs/kiosk/images.
+// (playwright.docs.config.ts), it writes into docs/images.
 
-const OUTPUT_DIR = path.resolve(import.meta.dirname, "../../../../docs/kiosk/images");
+const OUTPUT_DIR = path.resolve(import.meta.dirname, "../../../../docs/images");
 const VISUAL_PAGE = "/test-resources/ui5/kiosk/e2e/visual/index.html";
 
 for (const theme of ["sap_horizon", "sap_horizon_dark", "sap_horizon_hcb", "sap_horizon_hcw"]) {

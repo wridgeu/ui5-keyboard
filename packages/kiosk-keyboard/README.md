@@ -22,51 +22,11 @@ A UI5 TypeScript library (`ui5.kiosk`) providing a themed, accessible virtual ke
 
 ## Table of Contents
 
-- [Features](#features)
-- [Installation](#installation)
-- [Browser Compatibility](#browser-compatibility)
-- [Getting Started](#getting-started)
-- [Quick Start](#quick-start)
-- [API Stability](#api-stability)
-- [Custom Layouts](#custom-layouts)
-  - [Fields and how they resolve](#fields-and-how-they-resolve)
-  - [What the control reports](#what-the-control-reports)
-  - [In an XML view](#in-an-xml-view)
-- [KioskKeyboard Control](#kioskkeyboard-control)
-  - [Properties](#properties)
-  - [Associations](#associations)
-  - [Aggregations](#aggregations)
-  - [Events](#events)
-  - [Public Methods](#public-methods)
-  - [Static Methods](#static-methods)
-- [Layouts](#layouts)
-  - [Constrained Containers and Popovers](#constrained-containers-and-popovers)
-  - [Layout Definition Format](#layout-definition-format)
-  - [Accent variants (German umlauts)](#accent-variants-german-umlauts)
-- [Composition Middleware](#composition-middleware)
-- [Function Keys (F1-F12)](#function-keys-f1-f12)
-- [Locale-Based Default Layout](#locale-based-default-layout)
-- [Docked Mode](#docked-mode)
-- [Auto-Show](#auto-show)
-  - [Input Detection](#input-detection)
-- [Text Insertion](#text-insertion)
-- [Interop Cookbook](#interop-cookbook)
-- [Auto-Type](#auto-type)
-- [controls](#controls)
-- [Icon + Label Rendering](#icon--label-rendering)
-- [Custom Target Resolver](#custom-target-resolver)
-- [Mobile Keyboard Detection](#mobile-keyboard-detection)
-- [Shift & Caps Lock](#shift--caps-lock)
-- [Accessibility](#accessibility)
-- [Theming](#theming)
-- [Internationalization (i18n)](#internationalization-i18n)
-  - [i18n Extension API](#i18n-extension-api)
-- [Library Enums & Constants](#library-enums--constants)
-- [Development](#development)
-- [Further Reading](#further-reading)
-- [Troubleshooting](#troubleshooting)
-- [When NOT to Use This Library](#when-not-to-use-this-library)
-- [License](#license)
+- **Overview & Setup:** [Features](#features) · [Visual Overview](#visual-overview) · [Installation](#installation) · [Browser Compatibility](#browser-compatibility) · [Getting Started](#getting-started) · [Quick Start](#quick-start) · [API Stability](#api-stability)
+- **Control API:** [KioskKeyboard Control](#kioskkeyboard-control) ([Properties](#properties), [Associations](#associations), [Aggregations](#aggregations), [Events](#events), [Public Methods](#public-methods), [Static Methods](#static-methods), [DOM Contract](#dom-contract)) · [Custom Layouts](#custom-layouts)
+- **Layouts & Input:** [Layouts](#layouts) · [Composition Middleware](#composition-middleware) · [Function Keys (F1-F12)](#function-keys-f1-f12) · [Locale-Based Default Layout](#locale-based-default-layout) · [Docked Mode](#docked-mode) · [Auto-Show](#auto-show) · [Text Insertion](#text-insertion) · [Interop Cookbook](#interop-cookbook) · [Auto-Type](#auto-type) · [controls](#controls) · [Icon + Label Rendering](#icon--label-rendering) · [Custom Target Resolver](#custom-target-resolver) · [Mobile Keyboard Detection](#mobile-keyboard-detection) · [Shift & Caps Lock](#shift--caps-lock)
+- **Styling, a11y & i18n:** [Accessibility](#accessibility) · [Theming](#theming) · [Internationalization (i18n)](#internationalization-i18n) · [Library Enums & Constants](#library-enums--constants)
+- **Reference:** [Development](#development) · [Further Reading](#further-reading) · [Troubleshooting](#troubleshooting) · [When NOT to Use This Library](#when-not-to-use-this-library) · [License](#license)
 
 ---
 
@@ -117,6 +77,34 @@ A UI5 TypeScript library (`ui5.kiosk`) providing a themed, accessible virtual ke
 - `aria-pressed` toggle state on Shift key
 - `aria-disabled` on disabled state
 - Configurable `ariaLabel` for the keyboard group
+
+---
+
+## Visual Overview
+
+### Theme Preview
+
+Full-size inline keyboard (QWERTY layout) across all four SAP Horizon themes:
+
+| `sap_horizon`                                                                                                               | `sap_horizon_dark`                                                                                                                    |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="../../docs/images/kiosk-inline-wide-sap_horizon.png" alt="Inline wide kiosk keyboard in sap_horizon" width="400"> | <img src="../../docs/images/kiosk-inline-wide-sap_horizon_dark.png" alt="Inline wide kiosk keyboard in sap_horizon_dark" width="400"> |
+
+| `sap_horizon_hcb`                                                                                                                   | `sap_horizon_hcw`                                                                                                                   |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="../../docs/images/kiosk-inline-wide-sap_horizon_hcb.png" alt="Inline wide kiosk keyboard in sap_horizon_hcb" width="400"> | <img src="../../docs/images/kiosk-inline-wide-sap_horizon_hcw.png" alt="Inline wide kiosk keyboard in sap_horizon_hcw" width="400"> |
+
+### Key Types
+
+Keys support different visual styles via the `type` property in `KeyDefinition`:
+
+| Default                                                                          | Default (hovered)                                                                              | Modifier (`type: "modifier"`)                                                      | Modifier (hovered)                                                                               |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| <img src="../../docs/images/key-type-default.png" alt="Default key" width="180"> | <img src="../../docs/images/key-type-default-hover.png" alt="Default key hovered" width="180"> | <img src="../../docs/images/key-type-modifier.png" alt="Modifier key" width="180"> | <img src="../../docs/images/key-type-modifier-hover.png" alt="Modifier key hovered" width="180"> |
+
+- **Default**: visible border, SAP button background. Used for character keys.
+- **Modifier**: transparent background, no border (Lite button style). Used for Shift, Caps Lock, layout switchers, F-keys (F1-F12), and navigation keys (Home, End, Arrows, PgUp, PgDn).
+- **Action**: emphasized style (blue). Used for Enter, Backspace.
 
 ---
 
@@ -1799,31 +1787,7 @@ set any property at any number of breakpoints.
 
 For a complete guide covering all built-in breakpoints, row wrapping behavior, and patterns for switching entire layouts per device size, see the [Responsive Layout Patterns](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md) guide.
 
-#### Key Types
-
-Keys support different visual styles via the `type` property in `KeyDefinition`:
-
-| Default                                                                                 | Default (hovered)                                                                                     | Modifier (`type: "modifier"`)                                                             | Modifier (hovered)                                                                                      |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| <img src="../../docs/shared/images/key-type-default.png" alt="Default key" width="180"> | <img src="../../docs/shared/images/key-type-default-hover.png" alt="Default key hovered" width="180"> | <img src="../../docs/shared/images/key-type-modifier.png" alt="Modifier key" width="180"> | <img src="../../docs/shared/images/key-type-modifier-hover.png" alt="Modifier key hovered" width="180"> |
-
-- **Default**: visible border, SAP button background. Used for character keys.
-- **Modifier**: transparent background, no border (Lite button style). Used for Shift, Caps Lock, layout switchers, F-keys (F1-F12), and navigation keys (Home, End, Arrows, PgUp, PgDn).
-- **Action**: emphasized style (blue). Used for Enter, Backspace.
-
-Theme preview (QWERTY layout):
-
-Full-size inline keyboard:
-
-| `sap_horizon`                                                                                                                     | `sap_horizon_dark`                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src="../../docs/kiosk/images/kiosk-inline-wide-sap_horizon.png" alt="Inline wide kiosk keyboard in sap_horizon" width="400"> | <img src="../../docs/kiosk/images/kiosk-inline-wide-sap_horizon_dark.png" alt="Inline wide kiosk keyboard in sap_horizon_dark" width="400"> |
-
-| `sap_horizon_hcb`                                                                                                                         | `sap_horizon_hcw`                                                                                                                         |
-| ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| <img src="../../docs/kiosk/images/kiosk-inline-wide-sap_horizon_hcb.png" alt="Inline wide kiosk keyboard in sap_horizon_hcb" width="400"> | <img src="../../docs/kiosk/images/kiosk-inline-wide-sap_horizon_hcw.png" alt="Inline wide kiosk keyboard in sap_horizon_hcw" width="400"> |
-
-Both `compact` and `cozy` content densities are supported with adjusted key heights and spacing.
+See [Visual Overview](#visual-overview) for the four SAP Horizon theme previews and key-type states. Both `compact` and `cozy` content densities are supported with adjusted key heights and spacing.
 
 ---
 
@@ -2050,65 +2014,23 @@ KeyName.PageDown; // "PageDown"
 ## Development
 
 ```bash
-# Install dependencies
-npm install
-
-# Build
-npm run build
-
-# QUnit tests (ui5-test-runner, puppeteer backend)
-npm run test:qunit
-
-# E2E tests (Playwright), desktop
-npm run test:e2e
-
-# E2E tests, responsive device matrix
-npm run test:e2e:phone-sm
-npm run test:e2e:phone-md
-npm run test:e2e:phone-lg
-npm run test:e2e:tablet
-
-# Alias: phone -> phone-md
-npm run test:e2e:phone
-
-# Run all device profiles in parallel
-npm run test:e2e:all-devices
-
-# Run the same device matrix sequentially (useful when you want lower local CPU/RAM pressure)
-npm run test:e2e:all-devices:sequential
-
-# Update visual baselines (desktop / responsive device matrix)
-npm run test:e2e:update
-npm run test:e2e:phone-sm:update
-npm run test:e2e:phone-md:update
-npm run test:e2e:phone-lg:update
-npm run test:e2e:tablet:update
-
-# Alias: phone:update -> phone-md:update
-npm run test:e2e:phone:update
-
-# Open the Playwright HTML report (includes visual diffs for failed snapshots)
-npm run test:e2e:report
-
-# NOTE: Visual baselines are tied to the Chromium build bundled with
-# @playwright/test (pinned at the repo root). Bumping that version can shift
-# rendering; regenerate ALL visual baselines across all packages when it changes.
-# They also carry no platform suffix: a baseline is only valid for the OS it was
-# generated on.
-
-# Type check
-npm run typecheck
+npm install               # Install workspace dependencies (from repo root)
+npm run build             # Generate TS interfaces + build UI5 library
+npm run test:qunit        # QUnit tests (ui5-test-runner, puppeteer backend)
+npm run test:e2e          # E2E + visual tests (Playwright, desktop)
+npm run typecheck         # Type check
 ```
+
+For the full device matrix (`phone-sm`, `phone-md`, `phone-lg`, `tablet`), FLP sandbox suite, visual-baseline updates, and README screenshot regeneration, see [docs/shared/TESTING.md](../../docs/shared/TESTING.md) and [docs/images/README.md](../../docs/images/README.md).
 
 ---
 
 ## Further Reading
 
 - [Architecture & Internals](../../docs/kiosk/ARCHITECTURE.md): control design, rendering, theming approach
-- [Responsive Layout Patterns](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md): breakpoints, per-tier customization, swapping layouts by size
+- [Responsive Layout Patterns](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md): breakpoints, per-tier customization, swapping layouts by size, and the [`sap.m.Popover` layout-switch workaround](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md#known-limitation-sapmpopover-layout-switch-close)
 - [CSS Sizing Reference](../../docs/shared/CSS-SIZING-REFERENCE.md): every custom property, its default, and the rationale behind it
-- [Popover Layout-Switch Behavior](../../docs/kiosk/POPOVER-LAYOUT-SWITCH-BEHAVIOR.md): a known `sap.m.Popover` limitation and its workaround
-- [Testing](../../docs/shared/TESTING.md): suites, visual baselines, and what CI runs
+- [Testing Guide](../../docs/shared/TESTING.md): suites, visual baselines, and what CI runs
 
 ---
 

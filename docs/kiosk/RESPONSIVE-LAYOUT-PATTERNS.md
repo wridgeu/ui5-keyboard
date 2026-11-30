@@ -244,3 +244,21 @@ At 320px, 6 tool keys in a row are cramped.
 This wraps `toolRow` into Cut/Copy/Paste over Undo/Redo/Find - the row's own order, so nothing moves past anything else. ArrowDown from Cut moves on to the first QWERTY row rather than to Undo; if it should reach Undo, split the toolbar into two rows of layout data instead.
 
 If you want a different grouping in the wrapped form, express it as a second layout rather than adding `order` here. `order` would place the keys visually, but arrow-key navigation moves on the resolved layout's coordinates and would keep walking the source order, so focus and sight would disagree.
+
+## Known Limitation: `sap.m.Popover` Layout-Switch Close
+
+**Affects:** `KioskKeyboard` (`Full` type) inside `sap.m.Popover` on scrollable pages, on every OpenUI5 version this library supports (1.136.0 onward, verified through 1.150.0).
+
+**Symptom:** Switching between layouts (e.g. `ABC` / `123`) inside a Popover causes it to close immediately.
+
+**Root cause:** A coordinate-system mismatch in `sap.m.Popover._applyPosition`. When the keyboard's content height changes during a layout switch, the Popover's `ResizeHandler` fires and `_applyPosition` compares the trigger element's **document-absolute** coordinates against the **viewport height**. On a scrolled page the trigger's absolute `top` exceeds the viewport height, so the Popover considers it "off-screen" and closes, even though it is visible.
+
+**Recommended workaround:** Set a fixed `contentHeight` on the Popover so that layout switches do not change the Popover's outer dimensions. The keyboard's responsive height breakpoints (`cqShort`, `cqTiny`) adapt the internal layout automatically:
+
+```xml
+<Popover contentWidth="24rem" contentHeight="18rem">
+  <kiosk:KioskKeyboard controls="myInput" />
+</Popover>
+```
+
+Alternatively, set a CSS `height` on the keyboard element itself or on a wrapper `<div>` inside the Popover. You can also tune `--ui5KioskKeyboard-keyHeight`, `--ui5KioskKeyboard-cqShortThreshold`, and `--ui5KioskKeyboard-cqTinyThreshold` to fit a specific container size.
