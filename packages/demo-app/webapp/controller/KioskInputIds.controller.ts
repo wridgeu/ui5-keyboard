@@ -1,17 +1,14 @@
 import KioskKeyboard from "ui5/kiosk/KioskKeyboard";
 import type { KioskKeyboard$KeyPressEvent, KioskKeyboard$KeyboardTypeChangeEvent } from "ui5/kiosk/KioskKeyboard";
-import type UI5Event from "sap/ui/base/Event";
 import type { Router$RouteMatchedEvent } from "sap/ui/core/routing/Router";
 import JSONModel from "sap/ui/model/json/JSONModel";
 import MessageToast from "sap/m/MessageToast";
 import { Scope } from "../constants";
 import BaseController from "./BaseController";
 
-type AlertButtonDemoAlertEventParameters = {
-  message?: string;
-};
-
-type AlertButton$DemoAlertEvent = UI5Event<AlertButtonDemoAlertEventParameters>;
+interface UntypedEvent {
+  getParameter(name: string): unknown;
+}
 
 /**
  * Demonstrates the `controls` property - the keyboard only responds to
@@ -57,8 +54,9 @@ export default class KioskInputIds extends BaseController {
     this._getViewModel().setProperty("/kioskLastKey", this.formatKeyPress(event));
   }
 
-  onDemoAlert(event: AlertButton$DemoAlertEvent): void {
-    const message = event.getParameter("message") ?? "Custom element event";
+  onDemoAlert(event: UntypedEvent): void {
+    const rawMessage = event.getParameter("message");
+    const message = typeof rawMessage === "string" ? rawMessage : "Custom element event";
     MessageToast.show(message);
   }
 

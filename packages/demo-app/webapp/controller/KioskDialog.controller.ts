@@ -50,19 +50,35 @@ export default class KioskDialog extends BaseController {
   onOpenDialogA(): void {
     // SAFETY: loadFragment resolves to the fragment's single root control, and
     // DialogNoKeyboard.fragment.xml declares exactly one, a sap.m.Dialog.
-    this._dialogA ??= this.loadFragment({
+    const load = (this._dialogA ??= this.loadFragment({
       name: "demo.hotkeys.view.fragments.DialogNoKeyboard",
-    }) as Promise<Dialog>;
-    void this._dialogA.then((dialog) => dialog.open());
+    }) as Promise<Dialog>);
+    void load
+      .then((dialog) => {
+        if (this._routeActive && !this.getView()?.isDestroyed()) {
+          dialog.open();
+        }
+      })
+      .catch(() => {
+        if (this._dialogA === load) this._dialogA = undefined;
+      });
   }
 
   onOpenDialogB(): void {
     // SAFETY: loadFragment resolves to the fragment's single root control, and
     // DialogEmbeddedKeyboard.fragment.xml declares exactly one, a sap.m.Dialog.
-    this._dialogB ??= this.loadFragment({
+    const load = (this._dialogB ??= this.loadFragment({
       name: "demo.hotkeys.view.fragments.DialogEmbeddedKeyboard",
-    }) as Promise<Dialog>;
-    void this._dialogB.then((dialog) => dialog.open());
+    }) as Promise<Dialog>);
+    void load
+      .then((dialog) => {
+        if (this._routeActive && !this.getView()?.isDestroyed()) {
+          dialog.open();
+        }
+      })
+      .catch(() => {
+        if (this._dialogB === load) this._dialogB = undefined;
+      });
   }
 
   onCloseDialog(event: Button$PressEvent): void {

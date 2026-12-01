@@ -1,8 +1,11 @@
 import JSONModel from "sap/ui/model/json/JSONModel";
-import type Event from "sap/ui/base/Event";
 import type { Router$RouteMatchedEvent } from "sap/ui/core/routing/Router";
 import { Scope } from "../constants";
 import BaseController from "./BaseController";
+
+interface UntypedEvent {
+  getParameter(name: string): unknown;
+}
 
 /**
  * Controller for the tooling-native web component demo page.
@@ -50,14 +53,16 @@ export default class KioskWebComponentTooling extends BaseController {
     this.getRouter().navTo(Scope.KioskHub);
   }
 
-  onKeyPress(event: Event<{ key: string; shiftKey: boolean; char?: string }>): void {
-    const key = event.getParameter("key") ?? "";
-    const shift = event.getParameter("shiftKey") ?? false;
+  onKeyPress(event: UntypedEvent): void {
+    const rawKey = event.getParameter("key");
+    const key = typeof rawKey === "string" ? rawKey : "";
+    const shift = event.getParameter("shiftKey") === true;
     this._getViewModel().setProperty("/lastKey", shift ? `${key} (Shift)` : key);
   }
 
-  onLayoutChange(event: Event<{ effectiveLayout: string }>): void {
-    const layout = event.getParameter("effectiveLayout") ?? "";
+  onLayoutChange(event: UntypedEvent): void {
+    const rawLayout = event.getParameter("effectiveLayout");
+    const layout = typeof rawLayout === "string" ? rawLayout : "";
     this._getViewModel().setProperty("/layout", layout);
   }
 
