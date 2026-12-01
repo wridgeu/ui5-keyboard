@@ -45,6 +45,7 @@ describe("bundle.esm public surface", () => {
     expect(bundle.CustomLayout).toBeInstanceOf(Function);
     expect(bundle.FKeyMode.Virtual).toBe("Virtual");
     expect(bundle.KeyboardType.Full).toBe("Full");
+    expect(bundle.LayoutChangeReason.User).toBe("user");
     expect(bundle.MobileKeyboard.Auto).toBe("Auto");
     expect(bundle.LayoutFacet.Variants).toBe("Variants");
     expect(bundle.LayoutRole.Inherit).toBe("Inherit");
