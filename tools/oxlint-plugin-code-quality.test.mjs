@@ -60,7 +60,7 @@ ruleTester.run("no-redundant-boolean-return", rule("no-redundant-boolean-return"
 });
 
 ruleTester.run("no-em-dash", rule("no-em-dash"), {
-  valid: ['const s = "a-b";'],
+  valid: ['const s = "a-b";', 'const escaped = "\\u2014";', 'const escapedEn = "\\u2013";'],
   invalid: [
     {
       code: `const s = "a${EM_DASH}b";`,

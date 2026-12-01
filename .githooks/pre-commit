@@ -1,2 +1,2 @@
 #!/bin/sh
-npx lint-staged --relative
+npx --no -- lint-staged --relative

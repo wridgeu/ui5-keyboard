@@ -213,6 +213,33 @@ for (const name of localeBundles) {
   }
 }
 
+// Invariant 5: packages/kiosk-keyboard/src/manifest.json supportedLocales matches
+// the locale bundles on disk so UI5 loads every shipped locale and never 404s on a removed one.
+const kioskManifestPath = path.join(repoRoot, "packages", KIOSK_PKG, "src", "manifest.json");
+const kioskManifest = JSON.parse(readFileSync(kioskManifestPath, "utf8"));
+const declaredLocales = kioskManifest?.["sap.ui5"]?.library?.i18n?.supportedLocales;
+const expectedLocales = new Set(
+  readdirSync(i18nDir(KIOSK_PKG))
+    .filter(isBundle)
+    .map((name) => {
+      const match = /^messagebundle(?:_(.+))?\.properties$/.exec(name);
+      return match?.[1] ?? "";
+    }),
+);
+if (!Array.isArray(declaredLocales)) {
+  errors.push(`packages/${KIOSK_PKG}/src/manifest.json is missing sap.ui5.library.i18n.supportedLocales.`);
+} else {
+  const actualLocales = new Set(declaredLocales);
+  const missing = [...expectedLocales].filter((locale) => !actualLocales.has(locale));
+  const extra = [...actualLocales].filter((locale) => !expectedLocales.has(locale));
+  if (missing.length > 0 || extra.length > 0) {
+    errors.push(
+      `packages/${KIOSK_PKG}/src/manifest.json supportedLocales (${JSON.stringify([...actualLocales])}) ` +
+        `does not match the bundles in src/i18n (${JSON.stringify([...expectedLocales])}).`,
+    );
+  }
+}
+
 if (errors.length > 0) {
   console.error(`Message-bundle check failed (${errors.length}):`);
   for (const e of errors) console.error(`  - ${e}`);
