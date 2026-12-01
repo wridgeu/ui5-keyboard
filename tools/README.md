@@ -95,7 +95,7 @@ Packaging smoke check for the publishable packages.
 
 - `npm run test:packages:smoke` runs `npm run clean && npm run build:all` first, so every package and the demo app are rebuilt from a clean tree before anything is inspected. The orchestration is npm workspaces, not a spawn helper.
 - Building `packages/demo-app` exercises the `ui5-tooling-modules` `<kiosk-keyboard>` consumption path at build time against the freshly built web component (runtime consumption is covered by the e2e suites)
-- The script then runs a single `npm pack --dry-run --json` across the three publishable workspaces and verifies contract-critical files are present in each tarball (for example UI5 build manifests and the WebC bundle outputs)
+- The script then runs a single `npm pack --dry-run --json` across the three publishable workspaces, verifies contract-critical files are present in each tarball (UI5 build manifests, compiled themes, `library-preload.js`, i18n bundles, WebC bundles, `.d.ts` declarations, and subpath export targets), and checks that each package's committed `LICENSE` matches the repo root `LICENSE`
 
 Requires `npm_execpath` (set by npm for every script it runs), so it must be run via `npm run test:packages:smoke` rather than with `node` directly. Without it the script fails fast with a clear message; spawning `npm.cmd` directly throws EINVAL on Windows since Node 18.20 (CVE-2024-27980 hardening), so the pack call re-invokes `npm_execpath` with the current Node binary.
 
@@ -189,7 +189,7 @@ Run via `npm run test:dom-contract` (also part of `check:base` and CI).
 
 ## `check-i18n-bundles.mjs`
 
-Four invariants over `src/i18n/messagebundle*.properties` in both keyboard packages,
+Five invariants over `src/i18n/messagebundle*.properties` in both keyboard packages,
 none of which is visible in a diff and all of which fail silently at runtime.
 
 - **ASCII only.** Non-ASCII is written as `\uXXXX`. A raw UTF-8 value reads correctly
@@ -212,6 +212,10 @@ none of which is visible in a diff and all of which fail silently at runtime.
   wording fix applied to one twin and forgotten in the other would pass everything
   else. Only the shared keys are compared: the two surfaces name a few things
   differently (`ARIA_CAPS_LOCK` against `KEY_CAPS_LOCK`).
+- **Manifest `supportedLocales` parity.** `packages/kiosk-keyboard/src/manifest.json`
+  (`sap.ui5.library.i18n.supportedLocales`) matches the locale bundles on disk in
+  `packages/kiosk-keyboard/src/i18n/`, so UI5 loads every shipped locale and never
+  404s on a removed one.
 
 Values are otherwise not compared: a locale differs from the default by definition,
 and the placeholder counts that matter are already asserted by the tests over the

@@ -72,7 +72,7 @@ The stable consumer surface consists of the package entry points and the `<kiosk
 - `kiosk-keyboard-webc/layouts/nav-row` - stable shared row for custom layout composition
 - `kiosk-keyboard-webc/layouts/nav-row-compact` - the same eight nav keys as two rows of four, for keyboards too narrow to seat them on one line
 - `kiosk-keyboard-webc/middleware/*` - individual middleware-factory modules (e.g. `middleware/kana-dakuten`, `middleware/hangul-compose`); import the factory to supply custom middleware as a custom layout's `middleware` (built-ins are already bundled)
-- `kiosk-keyboard-webc/variants` - the built-in `LATIN_DIACRITIC_VARIANTS` table and the `VariantTable` type, for inspecting the defaults; a `variants` table merges onto them per base letter, so extending them needs no spread. `VariantTable` is also re-exported from the element module
+- `kiosk-keyboard-webc/variants` - the built-in `LATIN_DIACRITIC_VARIANTS` table and the `VariantTable` type, for inspecting the defaults; a `variants` table merges onto them per base letter, so extending them needs no spread. `VariantTable` is also re-exported from the element module and the bundle entry
 
 For `kiosk-keyboard-webc/variants`, the module and those exported names are stable, the table's contents are additive: a minor release may add entries, while removing or reordering existing ones is breaking.
 
@@ -81,7 +81,7 @@ Stable exports from the bundle entry:
 - `KioskKeyboard` class (custom element, tag `<kiosk-keyboard>`)
 - `CustomLayout` class (custom element, tag `<kiosk-keyboard-custom-layout>`)
 - Enum exports: `FKeyMode`, `KeyboardType`, `LayoutChangeReason`, `LayoutFacet`, `LayoutRole`, `MobileKeyboard`
-- Type exports: `KioskKeyboardDomContract`, `KeyPressEventDetail`, `LayoutChangeEventDetail`, `KeyboardTypeChangeEventDetail`, `ActiveControlChangeEventDetail`, `OpenStateChangeEventDetail`, `KeyDefinition`, `KeyRow`, `LayoutDefinition`, `CustomLayoutSpec`, `KeyWidth`, `KeyType`, `SpecialKeyValue`, `CompositionMiddleware`, `I18nResolver`, `TargetResolver`
+- Type exports: `KioskKeyboardDomContract`, `KeyPressEventDetail`, `LayoutChangeEventDetail`, `KeyboardTypeChangeEventDetail`, `ActiveControlChangeEventDetail`, `OpenStateChangeEventDetail`, `KeyDefinition`, `KeyRow`, `LayoutDefinition`, `CustomLayoutSpec`, `KeyWidth`, `KeyType`, `SpecialKeyValue`, `CompositionMiddleware`, `I18nResolver`, `TargetResolver`, `VariantTable`
 
 Customization is per element via the `customLayouts` slot of `<kiosk-keyboard-custom-layout>` elements, plus the `defaultVariants` property for the accent table applied under every layout. The static surface is read-only:
 

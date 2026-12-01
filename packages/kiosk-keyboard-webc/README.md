@@ -188,6 +188,9 @@ builder:
       afterTask: replaceVersion
       configuration:
         addToNamespace: true
+        pluginOptions:
+          webcomponents:
+            scoping: false
 server:
   customMiddleware:
     - name: ui5-tooling-transpile-middleware
@@ -197,6 +200,9 @@ server:
       configuration:
         addToNamespace: true
         useRelativeModulePaths: true
+        pluginOptions:
+          webcomponents:
+            scoping: false
 ```
 
 Then use the component directly in XML views:
@@ -220,7 +226,7 @@ The demo app in this repository uses Path A (CEM-driven) for the `kiosk-keyboard
 For full control over the UI5 metadata surface, create a manual bridge using `WebComponent.extend()`. This gives explicit property/event/method/association mappings and typed UI5 events. Event names in `metadata.events` auto-convert from camelCase to kebab-case DOM events (e.g. `keyPress` maps to `key-press`), so explicit `mapping: { to: "..." }` on events is not needed.
 
 > [!IMPORTANT]
-> The bridge below binds `tag: "kiosk-keyboard"`, the canonical unscoped name. The module-system import registers that tag **only if scoping is off** (`pluginOptions.webcomponents.scoping: false`) on **both** the `ui5-tooling-modules` task and its middleware - the configuration in 3a above does not set it. With scoping left on, the middleware intercepts the import and registers `kiosk-keyboard-<hash>` instead; `customElements.get("kiosk-keyboard")` then finds nothing and the element stays unupgraded, with no error. Either turn scoping off, or load `dist/kiosk-keyboard.bundle.js` from a `<script>` tag outside `/resources/` so it registers the canonical tag without interception. See [CONSUMPTION.md](../../docs/kiosk-webc/CONSUMPTION.md#tag-scoping-and-the-manual-bridge).
+> The bridge below binds `tag: "kiosk-keyboard"`, the canonical unscoped name. The module-system import registers that tag **only if scoping is off** (`pluginOptions.webcomponents.scoping: false`) on **both** the `ui5-tooling-modules` task and its middleware (as shown in 3a above). With scoping left on, the middleware intercepts the import and registers `kiosk-keyboard-<hash>` instead; `customElements.get("kiosk-keyboard")` then finds nothing and the element stays unupgraded, with no error. Either turn scoping off, or load `dist/kiosk-keyboard.bundle.js` from a `<script>` tag outside `/resources/` so it registers the canonical tag without interception. See [CONSUMPTION.md](../../docs/kiosk-webc/CONSUMPTION.md#tag-scoping-and-the-manual-bridge).
 
 ```ts
 import WebComponent from "sap/ui/core/webc/WebComponent";
@@ -1288,7 +1294,7 @@ KioskKeyboard.setI18nResolver((key, locale) => {
 
 To add a new locale to the library itself, create a properties file in `src/i18n/` following the naming convention `messagebundle_<locale>.properties` (e.g. `messagebundle_fr.properties`). The UI5 Web Components build pipeline picks it up automatically.
 
-`npm run test:i18n-bundles` (part of `check:base` and CI) holds the new bundle to four rules: every non-ASCII character written as a `\uXXXX` escape; exactly the keys of the default bundle; the same locale added to `packages/kiosk-keyboard/src/i18n/` as well; and the same text in both packages for every key they share. The [kiosk-keyboard README](../kiosk-keyboard/README.md#internationalization-i18n) has a complete French bundle to start from.
+`npm run test:i18n-bundles` (part of `check:base` and CI) holds the new bundle to five rules: every non-ASCII character written as a `\uXXXX` escape; exactly the keys of the default bundle; the same locale added to `packages/kiosk-keyboard/src/i18n/` as well; the same text in both packages for every key they share; and the locale listed in `sap.ui5.library.i18n.supportedLocales` in `packages/kiosk-keyboard/src/manifest.json`. The [kiosk-keyboard README](../kiosk-keyboard/README.md#internationalization-i18n) has a complete French bundle to start from.
 
 > [!NOTE]
 > Both the UI5 native control and the web component use the same `setI18nResolver()` callback pattern for i18n customization. The resolver receives the key, current locale, and base text, and returns a string override or `undefined` to keep the default. The UI5 control additionally resolves base text from a UI5 ResourceBundle, while the web component uses built-in EN/DE/JA/AR strings.

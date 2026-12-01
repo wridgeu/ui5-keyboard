@@ -70,10 +70,8 @@ import styles from "./generated/themes/KioskKeyboard.css.js";
 
 export type { KioskKeyboardDomContract } from "./core/dom-contract.js";
 
-// ── Register ui5-icon + needed icons so they resolve inside shadow DOM ──
-import "@ui5/webcomponents/dist/Icon.js";
-import "@ui5/webcomponents/dist/Button.js";
-import "@ui5/webcomponents/dist/Popover.js";
+// ── Register needed icons so they resolve inside shadow DOM ──
+// (Icon, Button, and Popover custom elements are imported directly by KioskKeyboardTemplate.)
 import "@ui5/webcomponents-icons/dist/arrow-top.js";
 import "@ui5/webcomponents-icons/dist/arrow-left.js";
 import "@ui5/webcomponents-icons/dist/accept.js";

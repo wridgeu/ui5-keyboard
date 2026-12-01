@@ -187,8 +187,13 @@ describe("kiosk-keyboard - accent-variant popup", () => {
     const { kb } = await setupWithLayout(VARIANT_LAYOUT);
     await holdOpen(requireKey(kb, "a"));
 
-    expect(popupEl(kb)!.getAttribute("part")).to.equal("variant-popup");
-    for (const option of optionEls(kb)) {
+    const popup = popupEl(kb)!;
+    expect(popup.getAttribute("part")).to.equal("variant-popup");
+    // Query popup children directly rather than DOM.selectors.variantOption,
+    // which selects `[part="variant-option"]` and would make this assertion vacuous.
+    const children = [...popup.children];
+    expect(children).to.have.length(3);
+    for (const option of children) {
       expect(option.getAttribute("part")).to.equal("variant-option");
     }
     pointerUp();

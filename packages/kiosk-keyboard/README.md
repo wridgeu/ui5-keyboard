@@ -1851,12 +1851,13 @@ ARIA_VARIANTS_OPENED=Variantes de {1} : {0}
 ARIA_VARIANTS_CLOSED=Variantes ferm\u00e9es
 ```
 
-`npm run test:i18n-bundles` (part of `check:base` and CI) holds a new bundle to four rules:
+`npm run test:i18n-bundles` (part of `check:base` and CI) holds a new bundle to five rules:
 
 - **ASCII only.** Write every non-ASCII character as a `\uXXXX` escape, as above. A raw UTF-8 value reads correctly in the editor and turns into mojibake wherever the bundle is not served as UTF-8.
 - **Every key of the default bundle**, and no others. A missing key silently falls back to English.
 - **The same locale in the web component**: add `packages/kiosk-keyboard-webc/src/i18n/messagebundle_fr.properties` too, declaring that package's keys.
 - **The same text in both** for every key the two bundles share.
+- **Declared in `manifest.json`**: add `"fr"` to `sap.ui5.library.i18n.supportedLocales` in `packages/kiosk-keyboard/src/manifest.json` so UI5 loads the bundle at runtime.
 
 The UI5 resource bundle mechanism (`Lib.getResourceBundleFor("ui5.kiosk")`) automatically resolves the correct bundle based on the active UI5 locale.
 

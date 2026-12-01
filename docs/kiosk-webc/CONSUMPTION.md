@@ -105,10 +105,14 @@ version gets its own registry entry, so they coexist without collisions.
 **Scoping is universal.** It applies to all packages the middleware detects via
 the `customElements` field in `package.json`, including first-party
 `@ui5/webcomponents`. A `<ui5-button>` is scoped to `<ui5-button-abc123>` the
-same way `<kiosk-keyboard>` is scoped to `<kiosk-keyboard-e24fedd4>`. The
-auto-generated `WebComponent` wrapper hides this from the app developer: you
-write `<ui5:Button>` in XML, and the wrapper creates the scoped DOM element
-internally.
+same way `<kiosk-keyboard>` is scoped to `<kiosk-keyboard-e24fedd4>`. For
+first-party `ui5-*` tags, the auto-generated `WebComponent` wrapper hides this
+from the app developer: you write `<ui5:Button>` in XML, and the wrapper creates
+the scoped DOM element internally. For non-`ui5-*` tags such as
+`<kiosk-keyboard>`, however, the auto-generated UI5 wrapper hard-codes the
+unscoped tag in its `metadata.tag` while the middleware registers the hashed
+tag — so single-WC-package consumers should disable scoping in `ui5.yaml` (see
+Resolution below) even when using the CEM-driven wrapper.
 
 **Why this affects the manual bridge.** A hand-written `WebComponent.extend()`
 bridge specifies `tag: "kiosk-keyboard"` (the canonical, unscoped name). At

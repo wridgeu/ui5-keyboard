@@ -21,7 +21,6 @@ bundle.esm.ts             ESM entry point: imports Assets + KioskKeyboard + Cust
 types.ts                  KeyDefinition, KeyRow, LayoutDefinition, CustomLayoutSpec, KeyboardType,
                           MobileKeyboard, FKeyMode, LayoutChangeReason, LayoutRole, LayoutFacet, SpecialKeyValue, KeyWidth, KeyType,
                           I18nResolver, TargetResolver, event detail types
-jsx.d.ts                  TypeScript JSX augmentation for <ui5-icon>, <ui5-button>, <ui5-popover>
 core/
   dom-utils.ts            Key grid coordinates + element IDs, per-key ::part() names, input/textarea resolver (shadow DOM aware)
   dom-contract.ts         Zero-dependency single source of truth for CSS classes, data attributes, selectors, part names

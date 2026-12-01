@@ -3,7 +3,7 @@
 /**
  * Message-bundle invariants for both keyboard packages.
  *
- * Four things about `src/i18n/messagebundle*.properties` are invisible in review and
+ * Five things about `src/i18n/messagebundle*.properties` are invisible in review and
  * silent at runtime, so they are checked here rather than noticed later:
  *
  * 1. **ASCII only.** Every non-ASCII character is written as a `\\uXXXX` escape. A raw
@@ -29,6 +29,10 @@
  *    `check-twin-drift.mjs` lists no i18n path. Compared over the INTERSECTION of keys:
  *    the two surfaces name a few things differently (`ARIA_CAPS_LOCK` against
  *    `KEY_CAPS_LOCK`), which is a naming difference rather than drift.
+ * 5. **Manifest `supportedLocales` parity.** `packages/kiosk-keyboard/src/manifest.json`
+ *    lists every shipped locale in `sap.ui5.library.i18n.supportedLocales` (matching
+ *    the `messagebundle*.properties` files on disk). A newly added locale missing from
+ *    `supportedLocales` is silently skipped by UI5 at runtime; a stale entry causes 404s.
  *
  * Values are otherwise NOT compared: locales differ from the default by definition, and
  * `{0}` placeholder counts are already load-bearing in the tests that assert the
