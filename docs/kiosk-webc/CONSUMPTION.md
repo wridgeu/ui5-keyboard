@@ -111,7 +111,7 @@ from the app developer: you write `<ui5:Button>` in XML, and the wrapper creates
 the scoped DOM element internally. For non-`ui5-*` tags such as
 `<kiosk-keyboard>`, however, the auto-generated UI5 wrapper hard-codes the
 unscoped tag in its `metadata.tag` while the middleware registers the hashed
-tag — so single-WC-package consumers should disable scoping in `ui5.yaml` (see
+tag, so single-WC-package consumers should disable scoping in `ui5.yaml` (see
 Resolution below) even when using the CEM-driven wrapper.
 
 **Why this affects the manual bridge.** A hand-written `WebComponent.extend()`

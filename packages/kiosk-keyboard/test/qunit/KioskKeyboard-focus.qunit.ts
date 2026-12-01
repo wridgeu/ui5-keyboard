@@ -335,25 +335,18 @@ QUnit.test("exit() cleans up controls delegates", async (assert) => {
   input1.placeAt("qunit-fixture");
   input2.placeAt("qunit-fixture");
 
-  let activeChanges = 0;
   const kb = new KioskKeyboard({
     controls: ["cleanup-input-1", "cleanup-input-2"],
-    activeControlChange: () => {
-      activeChanges++;
-    },
   });
   await placeAndWait(kb);
 
-  const dom1 = input1.getFocusDomRef() as HTMLElement;
-  const dom2 = input2.getFocusDomRef() as HTMLElement;
-  dom1.focus();
-  assert.strictEqual(activeChanges, 1, "Precondition: delegate fires before destroy");
+  const remove1 = sandbox.spy(input1, "removeEventDelegate");
+  const remove2 = sandbox.spy(input2, "removeEventDelegate");
 
   kb.destroy();
 
-  dom2.focus();
-  dom2.blur();
-  assert.strictEqual(activeChanges, 1, "Destroyed keyboard's controls delegates no longer react to focus");
+  assert.strictEqual(remove1.callCount, 1, "exit() detached the controls delegate from input1");
+  assert.strictEqual(remove2.callCount, 1, "exit() detached the controls delegate from input2");
 
   input1.destroy();
   input2.destroy();
@@ -395,6 +388,14 @@ QUnit.test("visible=false ignores controls focus delegation and physical keystro
     shiftKey.getAttribute("aria-pressed"),
     "false",
     "Hidden keyboard does not sync shift state from physical keystrokes",
+  );
+
+  dom1.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true }));
+  await nextUIUpdate();
+  assert.strictEqual(
+    kb.getDomRef()!.querySelector('[data-key="{shift}"]')!.getAttribute("aria-pressed"),
+    "true",
+    "Visible keyboard syncs shift state from the same physical keystroke",
   );
 
   kb.destroy();
