@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.5](https://github.com/wridgeu/ui5-keyboard/compare/kiosk-keyboard-webc-v0.2.4...kiosk-keyboard-webc-v0.2.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* address 2026-12-01 end-to-end repository review findings ([27c6a4f](https://github.com/wridgeu/ui5-keyboard/commit/27c6a4fff0d07edef58243d9305bbb6535ed7fec))
+* **webc:** support tag scoping, autoCompact reset, and pre-connect aria-controls ([dc14b30](https://github.com/wridgeu/ui5-keyboard/commit/dc14b30ee2cf4fba6bc26c67717c5775b7c45a4a))
+
 ## [0.2.4](https://github.com/wridgeu/ui5-keyboard/compare/kiosk-keyboard-webc-v0.2.3...kiosk-keyboard-webc-v0.2.4) (2026-11-29)
 
 

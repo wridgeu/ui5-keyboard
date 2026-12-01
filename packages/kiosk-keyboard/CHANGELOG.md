@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.5](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-kiosk-keyboard-v0.2.4...ui5-lib-kiosk-keyboard-v0.2.5) (2026-12-01)
+
+
+### Bug Fixes
+
+* address 2026-12-01 end-to-end repository review findings ([27c6a4f](https://github.com/wridgeu/ui5-keyboard/commit/27c6a4fff0d07edef58243d9305bbb6535ed7fec))
+* **kiosk:** gate hidden keyboard delegation, scope middleware target, and prune fold diagnostics ([b0922ec](https://github.com/wridgeu/ui5-keyboard/commit/b0922ec4883b0fabee5e4c698157cbd522a0ac4e))
+
 ## [0.2.4](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-kiosk-keyboard-v0.2.3...ui5-lib-kiosk-keyboard-v0.2.4) (2026-11-29)
 
 
