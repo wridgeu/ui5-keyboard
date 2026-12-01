@@ -1532,7 +1532,6 @@ src/
 ├── Assets.ts                  # Theme + i18n asset registration
 ├── bundle.esm.ts              # ESM entry point with re-exports
 ├── types.ts                   # Public type definitions
-├── jsx.d.ts                   # JSX type augmentations
 ├── core/                      # Internal modules; a selection below, the full list is in docs/kiosk-webc/ARCHITECTURE.md
 │   ├── dom-utils.ts           # DOM helpers (ID generation, input resolution)
 │   ├── grapheme.ts            # Grapheme-aware cursor utilities
