@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.4](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.3...ui5-lib-hotkeys-v0.2.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* address 2026-12-01 end-to-end repository review findings ([27c6a4f](https://github.com/wridgeu/ui5-keyboard/commit/27c6a4fff0d07edef58243d9305bbb6535ed7fec))
+* **hotkeys:** guard Pass 2 suspension, empty/Unidentified keys, and shadow activeElement ([31aebe9](https://github.com/wridgeu/ui5-keyboard/commit/31aebe9050d7872b2cc2a52437f81fdb10840c6c))
+
 ## [0.2.3](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.2...ui5-lib-hotkeys-v0.2.3) (2026-11-29)
 
 
