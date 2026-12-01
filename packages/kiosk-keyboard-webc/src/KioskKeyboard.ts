@@ -990,6 +990,7 @@ class KioskKeyboard extends UI5Element {
     this._layoutState.seed();
 
     this._autoShow.sync();
+    this._syncAriaControls();
     this._physicalKeyHighlight.bind(this._resolvedTarget());
 
     document.addEventListener("keydown", this._boundEscape, { capture: true, signal });
@@ -1349,7 +1350,7 @@ class KioskKeyboard extends UI5Element {
     if (table !== this._checkedDefaultVariants) {
       this._checkedDefaultVariants = table;
       const valid = table === null || isValidVariantTable(table);
-      if (!valid) this._foldCache.report([{ code: "invalid-variants", layout: "" }]);
+      if (!valid) this._foldCache.warnInvalidDefaultVariants();
       this._validDefaultVariants = valid ? table : null;
     }
     return this._validDefaultVariants;
@@ -1963,7 +1964,11 @@ class KioskKeyboard extends UI5Element {
 
   private set _targetElement(el: HTMLInputElement | HTMLTextAreaElement | null) {
     this._targetElementValue = el;
-    const id = this._ariaControlsId(el);
+    this._syncAriaControls();
+  }
+
+  private _syncAriaControls(): void {
+    const id = this._ariaControlsId(this._targetElementValue);
     if (id) {
       this.setAttribute("aria-controls", id);
     } else {

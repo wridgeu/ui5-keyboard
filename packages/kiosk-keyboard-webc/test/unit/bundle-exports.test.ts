@@ -12,8 +12,10 @@ export type VariantTableIsReExported = VariantTable;
 // Compile-time only, like the import above. Each `@ts-expect-error` fails
 // `typecheck:kiosk-webc:test` if its line starts to compile, as it would once a
 // resolver type loosens to `any`.
-import type { I18nResolver, TargetResolver } from "../../src/bundle.esm.js";
+import type { I18nResolver, TargetResolver, VariantTable as BundleVariantTable } from "../../src/bundle.esm.js";
 import type KioskKeyboardElement from "../../src/KioskKeyboard.js";
+
+export type BundleVariantTableIsReExported = BundleVariantTable;
 
 export const installTargetResolver = (kb: KioskKeyboardElement, resolver: TargetResolver): void =>
   kb.setTargetResolver(resolver);

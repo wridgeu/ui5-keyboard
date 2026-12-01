@@ -157,7 +157,7 @@ export class LayoutState {
     const name = rawName.trim().toLowerCase();
     if (name === this._intent) return;
     this._intent = name;
-    this._request(name, "attribute", "external", "api");
+    this._request(name || this._host.getLocaleLayout(), "attribute", "external", "api");
   }
 
   /** Applies a `{layout:*}` key, whose target the fold is authoritative about by now. */

@@ -308,6 +308,7 @@ import type {
   CompositionMiddleware,
   I18nResolver,
   TargetResolver,
+  VariantTable,
   KioskKeyboardDomContract,
 } from "kiosk-keyboard-webc/bundle";
 ```
@@ -1485,12 +1486,12 @@ Compact density is activated via the `data-ui5-compact-size` attribute (set auto
 **Typing does not update my input:**
 
 - Verify that `controls` lists the target element's `id`, or that the input is focused when `controls` is omitted.
-- If the input lives inside a custom component's Shadow DOM, supply a `targetResolver` so the keyboard can locate the inner `<input>` / `<textarea>`.
+- If the input lives inside a custom component's Shadow DOM, call `setTargetResolver()` so the keyboard can locate the inner `<input>` / `<textarea>`.
 
 **Docked keyboard does not open:**
 
 - `open` and `show()` only take effect when `docked` is enabled.
-- When `auto-show` is enabled with `suppress-native-keyboard="auto"` on a touch device, check whether native keyboard detection deferred the virtual keyboard.
+- When `auto-show` is enabled with `mobile-keyboard="Auto"` on a touch device, check whether native keyboard detection deferred the virtual keyboard.
 
 ## Further Reading
 

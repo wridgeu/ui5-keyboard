@@ -1,3 +1,6 @@
+import Button from "@ui5/webcomponents/dist/Button.js";
+import Icon from "@ui5/webcomponents/dist/Icon.js";
+import Popover from "@ui5/webcomponents/dist/Popover.js";
 import type KioskKeyboard from "./KioskKeyboard.js";
 import { classifyRow, keyElementId, keyPart } from "./core/dom-utils.js";
 import { parseKeyAction } from "./core/key-token.js";
@@ -31,7 +34,7 @@ function renderKeyFace(
   return (
     <>
       {icon?.sap ? (
-        <ui5-icon class={KIOSK_KEYBOARD_DOM.classes.keyIcon} part="key-icon" name={icon.value} mode="Decorative" />
+        <Icon class={KIOSK_KEYBOARD_DOM.classes.keyIcon} part="key-icon" name={icon.value} mode="Decorative" />
       ) : icon ? (
         <span class={KIOSK_KEYBOARD_DOM.classes.keyIcon} part="key-icon" aria-hidden="true">
           {icon.value}
@@ -168,7 +171,7 @@ export default function KioskKeyboardTemplate(this: KioskKeyboard) {
           onAfterRendering sets the opener and open state imperatively. The
           option toolbar below is our slotted content. */}
       {variantPopup ? (
-        <ui5-popover
+        <Popover
           class={KIOSK_KEYBOARD_DOM.classes.variantPopupHost}
           placement="Top"
           preventInitialFocus
@@ -190,18 +193,18 @@ export default function KioskKeyboardTemplate(this: KioskKeyboard) {
             onFocusOut={this._boundOnVariantFocusOut}
           >
             {variantPopup.glyphs.map((glyph, index) => (
-              <ui5-button
+              <Button
                 key={`variant-${index}`}
                 part="variant-option"
                 data-index={index}
                 design={index === variantPopup.activeIndex ? "Emphasized" : "Default"}
-                tabindex={index === variantPopup.activeIndex ? 0 : -1}
+                tabIndex={index === variantPopup.activeIndex ? 0 : -1}
               >
                 {glyph}
-              </ui5-button>
+              </Button>
             ))}
           </div>
-        </ui5-popover>
+        </Popover>
       ) : null}
     </>
   );
