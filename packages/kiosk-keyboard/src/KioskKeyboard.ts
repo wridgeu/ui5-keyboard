@@ -42,6 +42,7 @@ import { setI18nResolver as registrySetResolver } from "./internal/i18n-registry
 import type { I18nResolver, TargetResolver } from "./types";
 import FocusClaimService from "./internal/focus-claim-service";
 import { ShiftState } from "./internal/shift-state";
+import { withActiveTargetElement } from "./internal/input-operations";
 import TargetInputSession from "./internal/target-input-session";
 import KeyGridNavigation from "./internal/key-grid-navigation";
 import NativeKeyboardSuppression from "./internal/native-keyboard-suppression";
@@ -946,6 +947,7 @@ export default class KioskKeyboard extends Control {
       getParent: () => this.getParent(),
       isRendered: () => this.getDomRef() !== null,
       getEnabled: () => this.getEnabled(),
+      getVisible: () => this.getVisible(),
       getDocked: () => this.getDocked(),
       getAutoShow: () => this.getAutoShow(),
       isOpen: () => this.isOpen(),
@@ -1254,7 +1256,10 @@ export default class KioskKeyboard extends Control {
    */
   private _dropComposition(mode: "commit" | "reset"): void {
     if (!this._middleware) return;
-    this._middleware[mode]();
+    const targetElement = mode === "commit" ? this._getTargetElement() : null;
+    withActiveTargetElement(targetElement, () => {
+      this._middleware?.[mode]();
+    });
     this._middleware = null;
     this._middlewareFactory = null;
     if (mode === "commit") {
@@ -1287,7 +1292,7 @@ export default class KioskKeyboard extends Control {
     if (table !== this._checkedDefaultVariants) {
       this._checkedDefaultVariants = table;
       const valid = table === null || isValidVariantTable(table);
-      if (!valid) this._foldCache.report([{ code: "invalid-variants", layout: "" }]);
+      if (!valid) this._foldCache.warnInvalidDefaultVariants();
       this._validDefaultVariants = valid ? table : null;
     }
     return this._validDefaultVariants;
@@ -2459,7 +2464,8 @@ export default class KioskKeyboard extends Control {
     if (!this._middleware && factory) this._middleware = factory();
     if (this._middleware) {
       const mwTarget = this.getActiveTargetElement();
-      if (mwTarget && this._middleware.handleKey(keyValue, mwTarget)) {
+      const targetElement = this._getTargetElement();
+      if (mwTarget && withActiveTargetElement(targetElement, () => this._middleware!.handleKey(keyValue, mwTarget))) {
         this._targetSession.syncAfterExternalEdit(mwTarget, true);
         return true;
       }

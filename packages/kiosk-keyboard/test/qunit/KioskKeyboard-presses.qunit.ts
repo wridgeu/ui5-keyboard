@@ -178,3 +178,36 @@ QUnit.test("an edit to the active custom layout under a held key types neither k
   assert.strictEqual(input.getValue(), "d", "a fresh tap types the new key");
   input.destroy();
 });
+
+QUnit.test("composition middleware syncs UI5 value and liveChange for custom-resolved targets", async (assert) => {
+  const host = document.createElement("div");
+  const shadow = host.attachShadow({ mode: "open" });
+  const shadowInput = document.createElement("input");
+  shadowInput.value = "か";
+  shadowInput.setSelectionRange(1, 1);
+  shadow.appendChild(shadowInput);
+  document.getElementById("qunit-fixture")!.appendChild(host);
+
+  const liveValues: string[] = [];
+  const input = new Input({
+    liveChange: (e) => {
+      liveValues.push(e.getParameter("value") ?? "");
+    },
+  });
+  input.placeAt("qunit-fixture");
+
+  const kb = new KioskKeyboard({ layout: "ja-kana", controls: [input.getId()] });
+  kb.setTargetResolver(() => shadowInput);
+  await placeAndWait(kb);
+
+  const dakuten = getRequiredKeyElement(kb, "゛");
+  touch(kb, "touchstart", dakuten, 1);
+  touch(kb, "touchend", dakuten, 1);
+
+  assert.strictEqual(input.getValue(), "が", "UI5 Input value synced after kana-dakuten middleware edit");
+  assert.strictEqual(liveValues[liveValues.length - 1], "が", "UI5 Input fired liveChange with voiced kana");
+
+  kb.destroy();
+  input.destroy();
+  host.remove();
+});

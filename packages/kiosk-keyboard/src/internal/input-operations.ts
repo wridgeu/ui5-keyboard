@@ -150,6 +150,24 @@ function nativeEditWithSync(
 }
 
 /**
+ * Synchronously scopes the active UI5 target element around framework-agnostic
+ * composition middleware calls (`handleKey` / `commit`), so `insertText` still
+ * reaches `setTargetValue` and `fireTargetLiveChange` for shadow-DOM or
+ * custom-resolved targets without widening the middleware interface.
+ */
+let _scopedTargetElement: TargetElement | null = null;
+
+export function withActiveTargetElement<T>(element: TargetElement | null, fn: () => T): T {
+  const prev = _scopedTargetElement;
+  _scopedTargetElement = element;
+  try {
+    return fn();
+  } finally {
+    _scopedTargetElement = prev;
+  }
+}
+
+/**
  * Inserts text at the given cursor position (or the DOM selection when
  * omitted) in the given input/textarea, replacing any active selection.
  *
@@ -168,7 +186,7 @@ export function insertText(
 ): CursorPos | null {
   if (dom.readOnly || dom.disabled) return null;
   const [start, end] = resolveCursor(dom, cursor);
-  const element = targetElement ?? Element.closestTo(dom);
+  const element = targetElement ?? _scopedTargetElement ?? Element.closestTo(dom);
   const command = () => document.execCommand("insertText", false, text);
 
   if (nativeEditWithSync(dom, element, start, end, command)) {

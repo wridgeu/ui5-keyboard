@@ -45,7 +45,7 @@ export default class LayoutFoldCache {
   private _fold: CustomLayoutFold | null = null;
   /** The elements the cached fold was built from, compared element-wise on read. */
   private _children: readonly CustomLayout[] = [];
-  /** Diagnostics already reported for the current configuration, keyed by content. */
+  /** Diagnostics already reported for the current fold configuration, keyed by content. */
   private readonly _reported = new Set<string>();
 
   constructor(host: LayoutFoldCacheHost) {
@@ -78,17 +78,26 @@ export default class LayoutFoldCache {
 
   /** Logs what the fold rejected, once per distinct complaint per configuration. */
   report(diagnostics: readonly LayoutDiagnostic[]): void {
-    if (diagnostics.length === 0) {
-      // Everything resolves: a fault re-introduced later is reported again.
-      this._reported.clear();
-      return;
-    }
+    const currentKeys = new Set<string>();
     for (const d of diagnostics) {
       const key = `${d.code}|${d.layout}|${d.other ?? ""}|${d.value ?? ""}`;
+      currentKeys.add(key);
       if (this._reported.has(key)) continue;
       this._reported.add(key);
       Log.warning(describeDiagnostic(d, KIOSK_DIAGNOSTIC_VOCABULARY), undefined, "ui5.kiosk.KioskKeyboard");
     }
+    for (const key of this._reported) {
+      if (!currentKeys.has(key)) this._reported.delete(key);
+    }
+  }
+
+  /** Reports an invalid `defaultVariants` table (identity-deduped by the caller). */
+  warnInvalidDefaultVariants(): void {
+    Log.warning(
+      describeDiagnostic({ code: "invalid-variants", layout: "" }, KIOSK_DIAGNOSTIC_VOCABULARY),
+      undefined,
+      "ui5.kiosk.KioskKeyboard",
+    );
   }
 
   private _sameChildren(children: readonly CustomLayout[]): boolean {

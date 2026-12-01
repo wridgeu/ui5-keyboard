@@ -194,24 +194,22 @@ QUnit.test("ArrowLeft at start of row wraps to previous row", async (assert) => 
 
 QUnit.test("ArrowDown with column overflow clamps to last key", async (assert) => {
   const kb = new KioskKeyboard();
-  kb.setKeyboardType(KeyboardType.Numpad);
   await placeAndWait(kb);
 
-  // Numpad: rows may have different key counts
-  // Find a key in a row that has more columns than a later row
+  // QWERTY row 0 has more keys than row 1 (11 vs 10), so moving down from the
+  // last key of row 0 overflows row 1's column count and must clamp.
   const firstRowKeys = getRowKeys(kb, 0);
+  const secondRowKeys = getRowKeys(kb, 1);
   const lastCol = firstRowKeys.length - 1;
+  assert.ok(lastCol > secondRowKeys.length - 1, "Precondition: row 0 is wider than row 1");
   const lastKeyFirstRow = firstRowKeys[lastCol];
 
-  // Focus the last key in first row
   lastKeyFirstRow.setAttribute("tabindex", "0");
   lastKeyFirstRow.focus();
 
   lastKeyFirstRow.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", keyCode: 40, bubbles: true }));
 
-  // Should land on a key in the second row (clamped if column doesn't exist)
-  const secondRowKeys = getRowKeys(kb, 1);
-  const expectedTarget = secondRowKeys[Math.min(lastCol, secondRowKeys.length - 1)];
+  const expectedTarget = secondRowKeys[secondRowKeys.length - 1];
   assert.strictEqual(document.activeElement, expectedTarget, "Focus clamped to last key in target row");
 
   kb.destroy();
@@ -332,24 +330,76 @@ QUnit.test("Focusing a registered input sets it as target", async (assert) => {
 });
 
 QUnit.test("exit() cleans up controls delegates", async (assert) => {
-  const input = new Input("cleanup-input");
-  input.placeAt("qunit-fixture");
+  const input1 = new Input("cleanup-input-1");
+  const input2 = new Input("cleanup-input-2");
+  input1.placeAt("qunit-fixture");
+  input2.placeAt("qunit-fixture");
 
+  let activeChanges = 0;
   const kb = new KioskKeyboard({
-    controls: ["cleanup-input"],
+    controls: ["cleanup-input-1", "cleanup-input-2"],
+    activeControlChange: () => {
+      activeChanges++;
+    },
   });
   await placeAndWait(kb);
 
+  const dom1 = input1.getFocusDomRef() as HTMLElement;
+  const dom2 = input2.getFocusDomRef() as HTMLElement;
+  dom1.focus();
+  assert.strictEqual(activeChanges, 1, "Precondition: delegate fires before destroy");
+
   kb.destroy();
 
-  // If cleanup failed, focusing would throw. Focus and verify no errors.
-  const dom = input.getFocusDomRef() as HTMLElement;
-  dom.focus();
-  dom.blur();
+  dom2.focus();
+  dom2.blur();
+  assert.strictEqual(activeChanges, 1, "Destroyed keyboard's controls delegates no longer react to focus");
 
-  assert.ok(true, "No errors after destroy with controls");
+  input1.destroy();
+  input2.destroy();
+});
 
-  input.destroy();
+QUnit.test("visible=false ignores controls focus delegation and physical keystrokes", async (assert) => {
+  const input1 = new Input("hidden-ctrl-1");
+  const input2 = new Input("hidden-ctrl-2");
+  input1.placeAt("qunit-fixture");
+  input2.placeAt("qunit-fixture");
+
+  let activeChanges = 0;
+  const kb = new KioskKeyboard({
+    controls: ["hidden-ctrl-1", "hidden-ctrl-2"],
+    activeControlChange: () => {
+      activeChanges++;
+    },
+  });
+  await placeAndWait(kb);
+
+  const dom1 = input1.getFocusDomRef() as HTMLElement;
+  const dom2 = input2.getFocusDomRef() as HTMLElement;
+  dom1.focus();
+  assert.strictEqual(activeChanges, 1, "Precondition: visible keyboard tracks focus");
+
+  kb.setVisible(false);
+  await nextUIUpdate();
+
+  dom2.focus();
+  assert.strictEqual(activeChanges, 1, "Hidden keyboard does not switch active target on controls focus");
+  assert.strictEqual(kb.getActiveControl(), input1, "Active control stays unchanged while hidden");
+
+  dom1.focus();
+  dom1.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift", shiftKey: true, bubbles: true }));
+  kb.setVisible(true);
+  await nextUIUpdate();
+  const shiftKey = kb.getDomRef()!.querySelector('[data-key="{shift}"]')!;
+  assert.strictEqual(
+    shiftKey.getAttribute("aria-pressed"),
+    "false",
+    "Hidden keyboard does not sync shift state from physical keystrokes",
+  );
+
+  kb.destroy();
+  input1.destroy();
+  input2.destroy();
 });
 
 // ──────────────────────────────────────────────
