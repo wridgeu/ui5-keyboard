@@ -21,7 +21,7 @@ export default {
   // Coverage is gated by the runner's own --coverage flag (test:coverage:component).
   coverageConfig: {
     include: ["src/**/*.ts"],
-    exclude: ["src/generated/**", "src/bundle.esm.ts", "src/Assets.ts", "src/jsx.d.ts"],
+    exclude: ["src/generated/**", "src/bundle.esm.ts", "src/Assets.ts"],
     reportDir: "coverage/component",
     reporters: ["text", "lcov"],
   },

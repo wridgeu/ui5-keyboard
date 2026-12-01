@@ -140,10 +140,10 @@ export const KIOSK_KEYBOARD_DOM = Object.freeze({
     keyByValue: (value: string) => `[data-key="${CSS.escape(value)}"]`,
     keyByShiftValue: (value: string) => `[data-shift-value="${CSS.escape(value)}"]`,
     keyByPosition: (row: number, col: number) => `[data-row-index="${row}"][data-key-index="${col}"]`,
-    variantPopover: "ui5-popover",
+    variantPopover: ".kiosk-keyboard__variant-popup-host",
     variantPopup: ".kiosk-keyboard__variant-popup",
-    variantOption: "ui5-button",
-    variantOptionByIndex: (index: number) => `ui5-button[data-index="${index}"]`,
+    variantOption: '[part="variant-option"]',
+    variantOptionByIndex: (index: number) => `[part="variant-option"][data-index="${index}"]`,
   }),
   /** All CSS part names exposed by the component. */
   parts: _parts,

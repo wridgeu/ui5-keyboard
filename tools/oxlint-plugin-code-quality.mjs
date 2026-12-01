@@ -157,7 +157,7 @@ const hasFancyDash = (text) => text.includes(EM_DASH) || text.includes(EN_DASH);
  */
 function literalText(node) {
   const quote = node.raw?.[0];
-  return quote === '"' || quote === "'" ? node.value : undefined;
+  return quote === '"' || quote === "'" ? node.raw : undefined;
 }
 
 /**

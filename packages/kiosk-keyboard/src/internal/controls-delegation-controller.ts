@@ -16,6 +16,7 @@ interface ControlsDelegationHost {
   /** Whether the host is in the DOM. */
   isRendered(): boolean;
   getEnabled(): boolean;
+  getVisible(): boolean;
   getDocked(): boolean;
   getAutoShow(): boolean;
   /** Whether the (docked) keyboard is currently open. */
@@ -54,7 +55,7 @@ export default class ControlsDelegationController {
   constructor(private readonly _host: ControlsDelegationHost) {
     this._delegate = {
       onfocusin: () => {
-        if (!this._host.getEnabled()) return;
+        if (!this._host.getEnabled() || !this._host.getVisible()) return;
         const active = Element.getActiveElement();
         if (!(active instanceof Control)) return;
         // For composite controls (e.g. StepInput), the active element is the

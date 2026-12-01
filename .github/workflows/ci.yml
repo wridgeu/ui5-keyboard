@@ -104,10 +104,9 @@ jobs:
       - name: Stylesheet twin-drift check
         run: npm run test:style-twin-drift
 
-      # Asserts every message bundle stays ASCII (a raw UTF-8 value decodes to
-      # mojibake wherever the bundle is not served as UTF-8, and it lands in an
-      # ARIA announcement nothing on screen shows) and that each locale declares
-      # exactly the default bundle's keys; see tools/check-i18n-bundles.mjs.
+      # Asserts all five message-bundle invariants (ASCII only, key parity,
+      # call-site coverage, twin value parity, and kiosk manifest.json
+      # supportedLocales parity); see tools/check-i18n-bundles.mjs.
       - name: Message-bundle check
         run: npm run test:i18n-bundles
 
@@ -130,12 +129,17 @@ jobs:
 
       # Restored before `npm ci` (in the setup action) because puppeteer's
       # postinstall downloads its Chrome (~170 MB) into ~/.cache/puppeteer.
+      # Keyed on puppeteer's resolved version without restore-keys so unrelated
+      # lockfile edits stay cache hits and upgrades do not accumulate stale builds.
+      - name: Resolve puppeteer version
+        id: puppeteer-version
+        run: echo "version=$(jq -er '.packages["node_modules/puppeteer"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
+
       - name: Cache puppeteer Chrome
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/puppeteer
-          key: puppeteer-chrome-${{ hashFiles('package-lock.json') }}
-          restore-keys: puppeteer-chrome-
+          key: puppeteer-chrome-${{ runner.os }}-${{ steps.puppeteer-version.outputs.version }}
 
       - uses: ./.github/actions/setup
 
@@ -176,12 +180,15 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: echo "version=$(jq -er '.packages["node_modules/@playwright/test"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ hashFiles('package-lock.json') }}
-          restore-keys: playwright-shell-
+          key: playwright-shell-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
 
       # --only-shell: `install chromium` fetches the full headed build and the
       # headless shell, and a headless launch resolves to the shell, so the headed
@@ -226,12 +233,15 @@ jobs:
 
       - uses: ./.github/actions/setup
 
+      - name: Resolve Playwright version
+        id: playwright-version
+        run: echo "version=$(jq -er '.packages["node_modules/@playwright/test"].version' package-lock.json)" >> "$GITHUB_OUTPUT"
+
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-shell-${{ hashFiles('package-lock.json') }}
-          restore-keys: playwright-shell-
+          key: playwright-shell-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}
 
       # --only-shell: see the unit job. Every browser CI starts is headless, and a
       # headless launch resolves to the shell, not the headed build.
@@ -243,11 +253,15 @@ jobs:
       - name: End-to-end (behavioral; visual snapshots ignored)
         run: npm run test:e2e:ci -w packages/${{ matrix.package }}
 
-  # `npm run build:all` plus a dry-run pack of each published package. This is
-  # the only job that builds anything: the suites above run against src, so a
-  # break in the UI5 / vite / theme build, or a file dropping out of a package's
-  # published surface, is invisible to them. Kept a separate job because it is
-  # the one leg that needs no browser at all.
+      - name: FLP end-to-end
+        if: matrix.package == 'kiosk-keyboard'
+        run: npm run build:kiosk-webc && npm run test:kiosk:e2e:flp
+
+  # `npm run build:all`, a dry-run pack of each published package, and the
+  # standalone web component demo page build. This is the only job that builds
+  # anything: the suites above run against src, so a break in the UI5 / vite /
+  # theme build, or a file dropping out of a package's published surface, is
+  # invisible to them. Kept a separate job because it needs no browser at all.
   smoke:
     runs-on: ubuntu-latest
     permissions:
@@ -268,3 +282,6 @@ jobs:
 
       - name: Package smoke tests
         run: npm run test:packages:smoke
+
+      - name: Standalone web component demo page build
+        run: npm run build:demo-page -w packages/kiosk-keyboard-webc

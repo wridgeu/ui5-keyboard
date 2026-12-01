@@ -345,17 +345,17 @@ QUnit.test("ignoreInputs: false allows sequences in input elements", (assert) =>
   fixture.appendChild(input);
 
   manager.register(
-    "Ctrl+K Ctrl+S",
+    "G E",
     () => {
       called = true;
     },
     { ignoreInputs: false },
   );
 
-  fireKeyOn(input, "k", { ctrlKey: true });
+  fireKeyOn(input, "g");
   clock.tick(50);
-  fireKeyOn(input, "s", { ctrlKey: true });
-  assert.ok(called, "Ctrl+K Ctrl+S fired inside input");
+  fireKeyOn(input, "e");
+  assert.ok(called, "Plain-key sequence G E fired inside input with ignoreInputs: false");
 });
 
 QUnit.test("Mid-sequence input focus drops matches with ignoreInputs", (assert) => {

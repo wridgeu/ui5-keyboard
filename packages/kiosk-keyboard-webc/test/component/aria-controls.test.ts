@@ -99,6 +99,25 @@ describe("kiosk-keyboard - aria-controls on the host", () => {
     // The inner input's own id ("inner") is unreachable from the host's tree.
     expect(kb.getAttribute("aria-controls")).to.equal("ac-wrapped");
   });
+
+  it("publishes aria-controls on connect when setTargetElement was called before DOM connection", async () => {
+    const container = await fixture(html`
+      <div>
+        <input id="ac-preconnected" type="text" />
+      </div>
+    `);
+    const input = container.querySelector<HTMLInputElement>("#ac-preconnected")!;
+    const kb = document.createElement("kiosk-keyboard") as KioskKeyboard;
+    kb.layout = "qwerty";
+    kb.setTargetElement(input);
+    expect(kb.hasAttribute("aria-controls"), "precondition: detached keyboard cannot resolve document scope").to.be
+      .false;
+
+    container.appendChild(kb);
+    await nextRender();
+
+    expect(kb.getAttribute("aria-controls")).to.equal("ac-preconnected");
+  });
 });
 
 /** A minimal component whose native input lives in its shadow root. */

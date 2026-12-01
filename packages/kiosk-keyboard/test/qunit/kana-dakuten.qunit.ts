@@ -57,6 +57,14 @@ QUnit.test("Does not compose when input is empty", (assert) => {
   assert.strictEqual(consumed, false, "Dakuten not consumed on empty input");
 });
 
+QUnit.test("Does not compose when a non-collapsed text range is selected", (assert) => {
+  input.value = "かか";
+  input.setSelectionRange(1, 2);
+  const consumed = mw().handleKey("゛", input);
+  assert.strictEqual(consumed, false, "Dakuten declined when a range is selected");
+  assert.strictEqual(input.value, "かか", "Input value is untouched so default insertion can replace selection");
+});
+
 QUnit.test("Passes through control tokens (early return)", (assert) => {
   const m = mw();
   for (const token of ["{backspace}", "{enter}", "{shift}", "{tab}"]) {

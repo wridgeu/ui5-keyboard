@@ -275,8 +275,8 @@ npm run test:coverage -w packages/kiosk-keyboard-webc # Coverage (webc only)
 | `static`     | commitlint, `fmt:check`, `lint:ci`, `lint:ui5`, `typecheck`, generated-interface drift, and every Node-only check (`test:patches`, the three twin-drift checks, `test:i18n-bundles`, `test:lint-plugins`) |
 | `unit-qunit` | `test:qunit` for both UI5 libraries, on puppeteer                                                                                                                                                         |
 | `unit-webc`  | the web component's vitest and web-test-runner suites, on playwright chromium                                                                                                                             |
-| `e2e`        | `test:e2e:ci` per package, as two matrix legs; behavioral only (`--ignore-snapshots`)                                                                                                                     |
-| `smoke`      | `test:packages:smoke`: `build:all` plus an `npm pack` dry run per published package                                                                                                                       |
+| `e2e`        | `test:e2e:ci` per package, as two matrix legs; behavioral only (`--ignore-snapshots`); the `kiosk-keyboard` leg also runs FLP e2e (`test:kiosk:e2e:flp`)                                                  |
+| `smoke`      | `test:packages:smoke` (`build:all` plus an `npm pack` dry run per published package) and the standalone webc demo page build (`build:demo-page`)                                                          |
 
 CI deliberately does not call `npm run check:base`; it re-implements the same chain as jobs so the legs run in parallel and report separately. Like `check:base`, it lints with `lint:ci` (`--deny-warnings`). What it does not cover is the pixel comparison: visual baselines carry no platform suffix, so `e2e` runs the visual specs as render smoke tests only. Compare baselines locally with `npm run check`.
 

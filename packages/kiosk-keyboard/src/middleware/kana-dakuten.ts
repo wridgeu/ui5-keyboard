@@ -46,7 +46,8 @@ export function createKanaDakutenMiddleware(): CompositionMiddleware {
 
       const value = target.value;
       const pos = target.selectionStart ?? value.length;
-      if (pos === 0) return false;
+      const end = target.selectionEnd ?? pos;
+      if (pos === 0 || pos !== end) return false;
 
       const glyphLen = graphemeLengthBefore(value, pos);
       if (glyphLen === 0) return false;

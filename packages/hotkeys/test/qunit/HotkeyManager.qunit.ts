@@ -2227,3 +2227,64 @@ QUnit.test("Target element: setOptions to untargeted runs conflict detection", (
     "Dropping the target collides with the existing untargeted registration",
   );
 });
+
+QUnit.test(
+  "suspendDispatch() inside a targeted stopPropagation: false callback blocks Pass 2 on the same keydown",
+  (assert) => {
+    const manager = createHotkeyManager();
+    let targetedCalls = 0;
+    let untargetedCalls = 0;
+    const guards: Array<{ release: () => void }> = [];
+
+    const div = document.createElement("div");
+    div.tabIndex = 0;
+    fixture.appendChild(div);
+
+    manager.register(
+      "F9",
+      () => {
+        targetedCalls++;
+        guards.push(manager.suspendDispatch());
+      },
+      { target: div, stopPropagation: false },
+    );
+    manager.register("F9", () => {
+      untargetedCalls++;
+    });
+
+    div.dispatchEvent(new KeyboardEvent("keydown", { key: "F9", bubbles: true, cancelable: true }));
+    assert.strictEqual(targetedCalls, 1, "Targeted callback ran in Pass 1");
+    assert.strictEqual(untargetedCalls, 0, "Untargeted callback is blocked in Pass 2 after suspendDispatch()");
+
+    for (const g of guards) g.release();
+  },
+);
+
+QUnit.test(
+  "Mutating stopPropagation to false inside a stopPropagation: true targeted callback does not trigger Pass 2",
+  (assert) => {
+    const manager = createHotkeyManager();
+    let targetedCalls = 0;
+    let untargetedCalls = 0;
+
+    const div = document.createElement("div");
+    div.tabIndex = 0;
+    fixture.appendChild(div);
+
+    const handle = manager.register(
+      "F10",
+      () => {
+        targetedCalls++;
+        handle.setOptions({ stopPropagation: false });
+      },
+      { target: div, stopPropagation: true },
+    );
+    manager.register("F10", () => {
+      untargetedCalls++;
+    });
+
+    div.dispatchEvent(new KeyboardEvent("keydown", { key: "F10", bubbles: true, cancelable: true }));
+    assert.strictEqual(targetedCalls, 1, "Targeted callback ran in Pass 1");
+    assert.strictEqual(untargetedCalls, 0, "Pass 2 respects the pre-callback stopPropagation flag");
+  },
+);

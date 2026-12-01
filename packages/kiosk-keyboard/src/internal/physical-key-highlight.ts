@@ -33,6 +33,7 @@ export type HighlightedKey = KeyPosition & { readonly value: string };
 interface PhysicalKeyHighlightHost {
   getDomRef(): globalThis.Element | null;
   getEnabled(): boolean;
+  getVisible(): boolean;
 }
 
 /**
@@ -102,7 +103,7 @@ export default class PhysicalKeyHighlight {
    * delegates to visual key highlighting.
    */
   private _onPhysicalKey(event: DelegatedKeyboardEvent, down: boolean): void {
-    if (!this._host.getEnabled()) return;
+    if (!this._host.getEnabled() || !this._host.getVisible()) return;
     // UI5 event delegation wraps the native event; unwrap to access
     // getModifierState which is not forwarded to the wrapper.
     const native = event.originalEvent ?? event;

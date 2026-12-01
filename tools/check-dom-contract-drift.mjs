@@ -18,8 +18,8 @@
  * realities legitimately differ). An unclassified key fails and forces an
  * explicit "shared vs platform-only" decision. `attributes` is the real
  * cross-DOM wire and test contract: CORE attributes are compared by key AND
- * value, and any genuinely platform-specific one would sit in a per-side
- * allowlist like the classes (there are none today).
+ * value, and genuinely platform-specific ones sit in a per-side allowlist like
+ * the classes (`cqTier` on webc).
  *
  * Zero new dependencies: both contract modules are erasable-syntax-only
  * TypeScript, so Node (>=24, native type stripping) imports them directly. Keep
@@ -71,9 +71,8 @@ const KEY_PARITY = {
     // state, the JS-driven height-responsive classes, and the variant-anchor
     // state class.
     kioskOnly: ["rootClosed", "rootCqShort", "rootCqTiny", "keyVariantAnchor", "variantPopover", "variantOption"],
-    // Shadow-DOM only: the aria-hidden host, numpad/numeric host variants, the
-    // in-shadow variant popup host, and the live region - kiosk announces through
-    // the framework's shared one in the static area and owns no node of its own.
+    // Shadow-DOM only: the aria-hidden host, numpad/numeric host variants, and
+    // the in-shadow variant popup host.
     webcOnly: ["rootHidden", "rootNumpad", "rootNumeric", "variantPopupHost"],
   },
   selectors: {

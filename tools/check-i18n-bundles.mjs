@@ -3,7 +3,7 @@
 /**
  * Message-bundle invariants for both keyboard packages.
  *
- * Four things about `src/i18n/messagebundle*.properties` are invisible in review and
+ * Five things about `src/i18n/messagebundle*.properties` are invisible in review and
  * silent at runtime, so they are checked here rather than noticed later:
  *
  * 1. **ASCII only.** Every non-ASCII character is written as a `\\uXXXX` escape. A raw
@@ -29,6 +29,10 @@
  *    `check-twin-drift.mjs` lists no i18n path. Compared over the INTERSECTION of keys:
  *    the two surfaces name a few things differently (`ARIA_CAPS_LOCK` against
  *    `KEY_CAPS_LOCK`), which is a naming difference rather than drift.
+ * 5. **Manifest `supportedLocales` parity.** `packages/kiosk-keyboard/src/manifest.json`
+ *    lists every shipped locale in `sap.ui5.library.i18n.supportedLocales` (matching
+ *    the `messagebundle*.properties` files on disk). A newly added locale missing from
+ *    `supportedLocales` is silently skipped by UI5 at runtime; a stale entry causes 404s.
  *
  * Values are otherwise NOT compared: locales differ from the default by definition, and
  * `{0}` placeholder counts are already load-bearing in the tests that assert the
@@ -209,6 +213,33 @@ for (const name of localeBundles) {
     errors.push(
       `"${key}" differs between the twins in ${name}: ${KIOSK_PKG} has "${value}", ${WEBC_PKG} has "${twin}". ` +
         `A wording change has to land in both bundles.`,
+    );
+  }
+}
+
+// Invariant 5: packages/kiosk-keyboard/src/manifest.json supportedLocales matches
+// the locale bundles on disk so UI5 loads every shipped locale and never 404s on a removed one.
+const kioskManifestPath = path.join(repoRoot, "packages", KIOSK_PKG, "src", "manifest.json");
+const kioskManifest = JSON.parse(readFileSync(kioskManifestPath, "utf8"));
+const declaredLocales = kioskManifest?.["sap.ui5"]?.library?.i18n?.supportedLocales;
+const expectedLocales = new Set(
+  readdirSync(i18nDir(KIOSK_PKG))
+    .filter(isBundle)
+    .map((name) => {
+      const match = /^messagebundle(?:_(.+))?\.properties$/.exec(name);
+      return match?.[1] ?? "";
+    }),
+);
+if (!Array.isArray(declaredLocales)) {
+  errors.push(`packages/${KIOSK_PKG}/src/manifest.json is missing sap.ui5.library.i18n.supportedLocales.`);
+} else {
+  const actualLocales = new Set(declaredLocales);
+  const missing = [...expectedLocales].filter((locale) => !actualLocales.has(locale));
+  const extra = [...actualLocales].filter((locale) => !expectedLocales.has(locale));
+  if (missing.length > 0 || extra.length > 0) {
+    errors.push(
+      `packages/${KIOSK_PKG}/src/manifest.json supportedLocales (${JSON.stringify([...actualLocales])}) ` +
+        `does not match the bundles in src/i18n (${JSON.stringify([...expectedLocales])}).`,
     );
   }
 }

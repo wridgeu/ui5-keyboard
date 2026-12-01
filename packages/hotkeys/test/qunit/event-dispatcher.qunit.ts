@@ -1453,6 +1453,34 @@ QUnit.test("nested shadow DOM: target on outer host matches when focus is two sh
   assert.ok(fired, "Target-scoped hotkey fires when focus is two shadow roots deep inside target host");
 });
 
+QUnit.test("shadow DOM: document-level keydown descends into open shadow root activeElement", (assert) => {
+  const host = document.createElement("div");
+  fixture.appendChild(host);
+
+  const shadow = host.attachShadow({ mode: "open" });
+  const innerTarget = document.createElement("div");
+  const shadowInput = document.createElement("input");
+  innerTarget.appendChild(shadowInput);
+  shadow.appendChild(innerTarget);
+
+  let fired = false;
+  manager.register(
+    "F5",
+    () => {
+      fired = true;
+    },
+    { target: innerTarget },
+  );
+
+  shadowInput.focus();
+  assert.strictEqual(document.activeElement, host, "Browser retargets document.activeElement to the shadow host");
+  assert.strictEqual(shadow.activeElement, shadowInput, "Inner input is active inside the open shadow root");
+
+  // Synthetic keydown on document carries no shadow path; activeElement augmentation must descend into shadowRoot.
+  fireKey("F5");
+  assert.ok(fired, "Target-scoped hotkey on inner shadow element fires via shadow activeElement descent");
+});
+
 // ──────────────────────────────────────────────
 // ActiveElement augmentation (non-Escape)
 // ──────────────────────────────────────────────

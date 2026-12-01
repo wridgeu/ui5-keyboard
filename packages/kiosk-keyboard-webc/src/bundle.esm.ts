@@ -21,5 +21,6 @@ export type {
   CompositionMiddleware,
   I18nResolver,
   TargetResolver,
+  VariantTable,
 } from "./types.js";
 export type { KioskKeyboardDomContract } from "./KioskKeyboard.js";

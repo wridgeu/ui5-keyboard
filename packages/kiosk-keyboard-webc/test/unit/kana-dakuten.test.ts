@@ -54,6 +54,15 @@ describe("kana-dakuten middleware", () => {
     expect(consumed).toBe(false);
   });
 
+  it("does not compose when a non-collapsed text range is selected", () => {
+    const mw = getMiddlewareFactory("ja-kana")!()!;
+    input.value = "\u304B\u304B"; // かか
+    input.setSelectionRange(1, 2);
+    const consumed = mw.handleKey("\u309B", input); // ゛
+    expect(consumed).toBe(false);
+    expect(input.value).toBe("\u304B\u304B");
+  });
+
   it("commit and reset are no-ops", () => {
     const mw = getMiddlewareFactory("ja-kana")!()!;
     expect(mw.commit()).toBeNull();

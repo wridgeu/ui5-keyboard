@@ -421,4 +421,18 @@ describe("LayoutState reports what the slot changes", () => {
     expect(state.resolvedName(), "precondition: the slotted layout renders").to.equal("late1");
     expect(box.changes).to.deep.equal([{ layout: "late1", effectiveLayout: "late1", reason: "api" }]);
   });
+
+  it("clearing the layout attribute to empty keeps autoCompact working for the locale layout", () => {
+    const { state, setAttribute } = createHost("qwertz-de", "ja-kana");
+    setAttribute("");
+    expect(state.resolvedName(), "clearing layout falls back to the locale layout").to.equal("ja-kana");
+
+    state.applyTier(true);
+    expect(state.resolvedName(), "narrow width swaps the locale layout to its compact counterpart").to.equal(
+      "ja-kana-compact",
+    );
+
+    state.applyTier(false);
+    expect(state.resolvedName(), "widening restores the full locale layout").to.equal("ja-kana");
+  });
 });

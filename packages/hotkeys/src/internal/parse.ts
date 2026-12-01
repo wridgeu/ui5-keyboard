@@ -141,7 +141,7 @@ export function formatParsed(parsed: ParsedHotkey): string {
 export function keyboardEventToHotkey(event: KeyboardEvent): string | null {
   const key = event.key;
 
-  if (MODIFIER_KEYS.has(key)) {
+  if (!key || key === "Unidentified" || MODIFIER_KEYS.has(key)) {
     return null;
   }
 

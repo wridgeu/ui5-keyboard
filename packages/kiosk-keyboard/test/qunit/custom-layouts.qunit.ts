@@ -1126,3 +1126,40 @@ QUnit.test("A custom layout with no name resolves nothing and says so", async (a
   assert.strictEqual(warn.callCount, 1, "reported exactly once");
   assert.ok(String(warn.firstCall.args[0]).includes("declares no name"), "naming the fault");
 });
+
+QUnit.test("Re-introduced defaultVariants fault warns again after being cleared", async (assert) => {
+  const warn = sandbox.stub(Log, "warning");
+  const kb = new KioskKeyboard({ layout: "qwerty", accentVariants: true });
+  await placeAndWait(kb);
+
+  kb.setDefaultVariants({ A: ["ä"] });
+  await placeAndWait(kb);
+  assert.strictEqual(warn.callCount, 1, "first invalid defaultVariants warns once");
+
+  kb.setDefaultVariants(null);
+  await placeAndWait(kb);
+
+  kb.setDefaultVariants({ B: ["ḃ"] });
+  await placeAndWait(kb);
+  assert.strictEqual(warn.callCount, 2, "re-introduced invalid defaultVariants warns again");
+});
+
+QUnit.test("Fixing one of two customLayouts faults forgets that fault even while the other remains", async (assert) => {
+  const warn = sandbox.stub(Log, "warning");
+  const brokenA = new CustomLayout({ name: "typo-a", locales: ["xx"] });
+  const brokenB = new CustomLayout({ name: "typo-b", locales: ["yy"] });
+  const kb = new KioskKeyboard({ layout: "qwerty", customLayouts: [brokenA, brokenB] });
+  await placeAndWait(kb);
+  assert.strictEqual(warn.callCount, 2, "both initial faults warn once");
+
+  kb.removeCustomLayout(brokenA);
+  await placeAndWait(kb);
+  assert.strictEqual(warn.callCount, 2, "removing brokenA does not re-warn brokenB");
+
+  kb.addCustomLayout(brokenA);
+  await placeAndWait(kb);
+  assert.strictEqual(warn.callCount, 3, "re-introducing brokenA warns again while brokenB remained active");
+
+  brokenA.destroy();
+  brokenB.destroy();
+});

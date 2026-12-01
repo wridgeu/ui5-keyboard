@@ -894,7 +894,7 @@
    the element: a key is `display: flex`, so the unicode-glyph `span` is a
    blockified flex item on which a 1em box does apply, cropping any glyph whose
    advance exceeds 1em and pulling every glyph off the key's centre. */
-ui5-icon.kiosk-key__icon {
+.kiosk-key__icon:not(span) {
   inline-size: 1em;
   block-size: 1em;
 }
@@ -993,7 +993,7 @@ ui5-icon.kiosk-key__icon {
    (--kiosk-keyboard-variant-option-width, published on open). The options match
    the keys at every breakpoint and stay in one row until it exceeds the popup's
    max-width (92vw), then wrap. The ui5-button owns its colours / borders / states. */
-.kiosk-keyboard__variant-popup ui5-button {
+.kiosk-keyboard__variant-popup [part="variant-option"] {
   height: var(--kiosk-keyboard-key-height);
   width: var(--kiosk-keyboard-variant-option-width, var(--kiosk-keyboard-key-height));
   min-width: var(--kiosk-keyboard-variant-option-width, var(--kiosk-keyboard-key-height));
@@ -1004,7 +1004,7 @@ ui5-icon.kiosk-key__icon {
    which keeps its own theme height and centres inside the host. Size it to the
    key height directly (a percentage would resolve against the host's border-box
    inset and fall short) so the rendered cell (not just the host) matches the key. */
-.kiosk-keyboard__variant-popup ui5-button::part(button) {
+.kiosk-keyboard__variant-popup [part="variant-option"]::part(button) {
   height: var(--kiosk-keyboard-key-height);
 }
 

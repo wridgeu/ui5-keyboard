@@ -71,7 +71,7 @@ export class LayoutFoldCache {
   private _fold: CustomLayoutFold = EMPTY_FOLD;
   private _key: readonly ICustomLayout[] = [];
   private _revisions: readonly number[] = [];
-  /** Diagnostics already reported for the current configuration, keyed by content. */
+  /** Diagnostics already reported for the current fold configuration, keyed by content. */
   private readonly _reported = new Set<string>();
 
   constructor(host: LayoutFoldCacheHost) {
@@ -105,16 +105,23 @@ export class LayoutFoldCache {
 
   /** Logs what the fold rejected, once per distinct complaint per configuration. */
   report(diagnostics: readonly LayoutDiagnostic[]): void {
-    if (diagnostics.length === 0) {
-      // Everything resolves: a fault re-introduced later is reported again.
-      this._reported.clear();
-      return;
-    }
+    const currentKeys = new Set<string>();
     for (const d of diagnostics) {
       const key = `${d.code}|${d.layout}|${d.other ?? ""}|${d.value ?? ""}`;
+      currentKeys.add(key);
       if (this._reported.has(key)) continue;
       this._reported.add(key);
       console.warn(`[kiosk-keyboard] ${describeDiagnostic(d, WEBC_DIAGNOSTIC_VOCABULARY)}`);
     }
+    for (const key of this._reported) {
+      if (!currentKeys.has(key)) this._reported.delete(key);
+    }
+  }
+
+  /** Reports an invalid `defaultVariants` table (identity-deduped by the caller). */
+  warnInvalidDefaultVariants(): void {
+    console.warn(
+      `[kiosk-keyboard] ${describeDiagnostic({ code: "invalid-variants", layout: "" }, WEBC_DIAGNOSTIC_VOCABULARY)}`,
+    );
   }
 }

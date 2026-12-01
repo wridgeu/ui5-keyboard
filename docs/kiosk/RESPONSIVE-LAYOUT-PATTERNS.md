@@ -82,10 +82,12 @@ All component styles live inside `@layer kiosk-keyboard`, so any unlayered consu
 
 ### Override CSS Custom Properties at Breakpoints
 
+In CSS Container Queries, a container cannot query itself, so `@container keyboard` rules must target descendants of `.ui5KioskKeyboard` (such as `.ui5KioskRow` or `.ui5KioskKey`) rather than `.ui5KioskKeyboard` itself:
+
 ```css
 /* Reduce key height on narrow containers */
 @container keyboard (max-width: 25rem) {
-  .ui5KioskKeyboard {
+  .ui5KioskKeyboard .ui5KioskRow {
     --ui5KioskKeyboard-keyHeight: 2.5rem;
     --ui5KioskKeyboard-keyGap: 0.25rem;
   }
@@ -93,7 +95,7 @@ All component styles live inside `@layer kiosk-keyboard`, so any unlayered consu
 
 /* Larger keys for wide kiosk terminals */
 @container keyboard (min-width: 60rem) {
-  .ui5KioskKeyboard {
+  .ui5KioskKeyboard .ui5KioskRow {
     --ui5KioskKeyboard-keyHeight: 4rem;
     --ui5KioskKeyboard-keyFontSize: 1.5rem;
   }
@@ -102,11 +104,11 @@ All component styles live inside `@layer kiosk-keyboard`, so any unlayered consu
 
 ### Tune Complex-Script Layouts
 
-Layouts with visually complex glyphs (Arabic, CJK, Devanagari) may appear cramped at narrow widths. Override `--ui5KioskKeyboard-keyFontSize` to adjust:
+Layouts with visually complex glyphs (Arabic, CJK, Devanagari) may appear cramped at narrow widths. Override `--ui5KioskKeyboard-keyFontSize` on a descendant to adjust:
 
 ```css
 @container keyboard (max-width: 20rem) {
-  .ui5KioskKeyboard {
+  .ui5KioskKeyboard .ui5KioskKey {
     --ui5KioskKeyboard-keyFontSize: 0.75rem;
   }
 }
@@ -253,7 +255,7 @@ If you want a different grouping in the wrapped form, express it as a second lay
 
 **Root cause:** A coordinate-system mismatch in `sap.m.Popover._applyPosition`. When the keyboard's content height changes during a layout switch, the Popover's `ResizeHandler` fires and `_applyPosition` compares the trigger element's **document-absolute** coordinates against the **viewport height**. On a scrolled page the trigger's absolute `top` exceeds the viewport height, so the Popover considers it "off-screen" and closes, even though it is visible.
 
-**Recommended workaround:** Set a fixed `contentHeight` on the Popover so that layout switches do not change the Popover's outer dimensions. The keyboard's responsive height breakpoints (`cqShort`, `cqTiny`) adapt the internal layout automatically:
+**Recommended workaround:** Set a fixed `contentHeight` on the Popover so that layout switches do not change the Popover's outer dimensions:
 
 ```xml
 <Popover contentWidth="24rem" contentHeight="18rem">
@@ -261,4 +263,4 @@ If you want a different grouping in the wrapped form, express it as a second lay
 </Popover>
 ```
 
-Alternatively, set a CSS `height` on the keyboard element itself or on a wrapper `<div>` inside the Popover. You can also tune `--ui5KioskKeyboard-keyHeight`, `--ui5KioskKeyboard-cqShortThreshold`, and `--ui5KioskKeyboard-cqTinyThreshold` to fit a specific container size.
+Because `sap.m.Popover`'s intermediate scroll wrappers have `height: auto`, `contentHeight` alone does not constrain the keyboard's box height for `cqShort` / `cqTiny` height compaction. If you also want height compaction inside a shorter Popover (e.g. `contentHeight="15rem"`), set an explicit CSS `height` on the keyboard element itself (e.g. `.myPopoverKeyboard { height: 15rem; }`). You can also tune `--ui5KioskKeyboard-keyHeight`, `--ui5KioskKeyboard-cqShortThreshold`, and `--ui5KioskKeyboard-cqTinyThreshold` to fit a specific container size.
