@@ -784,12 +784,13 @@ export default class HotkeyManager extends BaseObject {
 
     // Pass 1: target-scoped registrations - innermost match wins.
     const targetMatch = this._matcher.matchTargeted(event, activeScope, isInput, popupOpen, skipInfo);
+    const stopPropagation = targetMatch?.options.stopPropagation ?? false;
 
     if (targetMatch) {
       this._executeMatch(event, targetMatch);
     }
 
-    if (!targetMatch || !targetMatch.options.stopPropagation) {
+    if ((!targetMatch || !stopPropagation) && !this._dispatcher.isDispatchSuspended()) {
       const untargetedMatch = this._matcher.matchUntargeted(event, activeScope, isInput, popupOpen, skipInfo);
       if (untargetedMatch) {
         this._executeMatch(event, untargetedMatch);

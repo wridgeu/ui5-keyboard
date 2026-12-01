@@ -111,7 +111,10 @@ export default class FocusFallbackTracker {
    * innermost-wins ordering is preserved during target matching.
    */
   private _augmentPathWithActiveElement(resolvedPath: EventTarget[]): void {
-    const activeElement = document.activeElement;
+    let activeElement = document.activeElement;
+    while (activeElement?.shadowRoot?.activeElement) {
+      activeElement = activeElement.shadowRoot.activeElement;
+    }
     if (!activeElement || !activeElement.isConnected || resolvedPath.includes(activeElement)) {
       return;
     }

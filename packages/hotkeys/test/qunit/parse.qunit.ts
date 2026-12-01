@@ -141,6 +141,24 @@ QUnit.test("Returns null for modifier-only press", (assert) => {
   assert.strictEqual(keyboardEventToHotkey(event), null, "Control alone returns null");
 });
 
+QUnit.test("Returns null for empty or Unidentified event.key", (assert) => {
+  assert.strictEqual(
+    keyboardEventToHotkey(new KeyboardEvent("keydown", { key: "", ctrlKey: true })),
+    null,
+    "Empty key with modifier returns null",
+  );
+  assert.strictEqual(
+    keyboardEventToHotkey(new KeyboardEvent("keydown", { key: "" })),
+    null,
+    "Empty key without modifiers returns null",
+  );
+  assert.strictEqual(
+    keyboardEventToHotkey(new KeyboardEvent("keydown", { key: "Unidentified", ctrlKey: true })),
+    null,
+    "Unidentified key with modifier returns null",
+  );
+});
+
 // ──────────────────────────────────────────────
 // convertToModFormat (Feature 10)
 // ──────────────────────────────────────────────

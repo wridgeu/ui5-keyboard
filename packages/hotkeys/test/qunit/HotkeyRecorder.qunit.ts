@@ -417,3 +417,24 @@ QUnit.test("Ignores IME (isComposing / Process), Dead keys, AltGraph, and Window
   fireKey("k", { ctrlKey: true });
   assert.strictEqual(recorded, "Control+K", "Subsequent normal combo records cleanly");
 });
+
+QUnit.test("Ignores empty and Unidentified keys without stopping or clearing", (assert) => {
+  let recorded: string | null = null;
+  const recorder = createRecorder({
+    onRecord: (hk) => {
+      recorded = hk;
+    },
+  });
+
+  recorder.start();
+  fireKey("");
+  fireKey("", { ctrlKey: true });
+  fireKey("Unidentified");
+  fireKey("Unidentified", { ctrlKey: true });
+
+  assert.strictEqual(recorded, null, "Empty and Unidentified keys do not record or clear");
+  assert.ok(recorder.isRecording, "Recorder stays armed waiting for a valid action key");
+
+  fireKey("s", { ctrlKey: true });
+  assert.strictEqual(recorded, "Control+S", "Subsequent valid combo records cleanly");
+});

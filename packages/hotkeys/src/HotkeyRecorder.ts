@@ -149,6 +149,8 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
     if (
       event.isComposing ||
       event.keyCode === 229 ||
+      !key ||
+      key === "Unidentified" ||
       key === "Process" ||
       key === "Dead" ||
       MODIFIER_KEYS.has(key) ||
