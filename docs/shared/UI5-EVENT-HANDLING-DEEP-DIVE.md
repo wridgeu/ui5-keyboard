@@ -163,7 +163,7 @@ UI5's official mechanism for application-level keyboard shortcuts, declared in t
 
 ### Critical Limitation: Focus Dependency
 
-**CommandExecution requires focus on a tabbable element.** The shortcut listener is registered by `ShortcutHelper` on the nearest `UIArea` root; if no tabbable element within that UIArea has focus, the shortcut is NOT intercepted and the browser's default action fires.
+**CommandExecution requires focus on a tabbable element inside its parent control.** `CommandExecution` calls `Shortcut.register(oParent, ...)` (`CommandExecution.js`), which attaches an `onkeydown` event delegate directly to its **parent control** (`Shortcut.js` `oScopeControl.addEventDelegate(...)`). If no focusable/tabbable element within that parent control's DOM subtree has focus, the shortcut is NOT intercepted and the browser's default action fires.
 
 From [GitHub Issue #2788](https://github.com/UI5/openui5/issues/2788):
 
