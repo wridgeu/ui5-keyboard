@@ -199,10 +199,10 @@ const rootLicense = readFileSync(path.join(repoRoot, "LICENSE"), "utf8");
 
 /**
  * @param {string} packageName
- * @param {string} workspace
+ * @param {string} packDir
  */
-function assertLicenseMatchesRoot(packageName, workspace) {
-  const packaged = readFileSync(path.join(repoRoot, workspace, "LICENSE"), "utf8");
+function assertLicenseMatchesRoot(packageName, packDir) {
+  const packaged = readFileSync(path.join(repoRoot, packDir, "LICENSE"), "utf8");
   if (packaged !== rootLicense) {
     throw new Error(`${packageName} ships a LICENSE that differs from the repo root LICENSE. Re-copy the root file.`);
   }
@@ -263,7 +263,7 @@ try {
   const tarballs = {};
 
   for (const pkg of packages) {
-    assertLicenseMatchesRoot(pkg.name, pkg.workspace);
+    assertLicenseMatchesRoot(pkg.name, pkg.packDir);
     const packed = packRealTarball(path.join(repoRoot, pkg.packDir), archivesDir);
     if (packed.name !== pkg.name) {
       throw new Error(`Expected packed name "${pkg.name}", got "${packed.name}"`);
@@ -345,7 +345,7 @@ try {
     "",
     "// Negative checks: internal modules must not be importable by consumers.",
     "// @ts-expect-error TS2307 internal hotkeys module is not part of public surface",
-    'import _internalParse from "ui5/hotkeys/internal/parse";',
+    'import { parseSequenceSteps as _internalParse } from "ui5/hotkeys/internal/parse";',
     "// @ts-expect-error TS2307 internal kiosk module is not part of public surface",
     'import _internalLayoutState from "ui5/kiosk/internal/layout-state";',
     "// @ts-expect-error invalid setting type must be rejected by generated $KioskKeyboardSettings",

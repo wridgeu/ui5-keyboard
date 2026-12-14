@@ -241,9 +241,15 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
     throw new Error(`TypeScript declaration emit failed:\n${formatDiagnostics(diagnostics)}`);
   }
 
+  const sortedFiles = rootFiles.toSorted((a, b) => {
+    const relA = path.relative(distSrcDir, a).split(path.sep).join("/");
+    const relB = path.relative(distSrcDir, b).split(path.sep).join("/");
+    return relA.localeCompare(relB, "en");
+  });
+
   /** @type {string[]} */
   const genDtsRelPaths = [];
-  for (const file of rootFiles) {
+  for (const file of sortedFiles) {
     const relPosix = path.relative(distSrcDir, file).split(path.sep).join("/");
     if (relPosix.endsWith(".gen.d.ts")) {
       const destPath = path.join(distResourcesDir, ...relPosix.split("/"));
@@ -257,7 +263,7 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
   /** @type {PublicModuleExportInfo[]} */
   const publicModules = [];
 
-  for (const file of rootFiles) {
+  for (const file of sortedFiles) {
     const relPosix = path.relative(distSrcDir, file).split(path.sep).join("/");
     if (relPosix.startsWith("internal/") || relPosix.endsWith(".d.ts")) {
       continue;
@@ -274,7 +280,10 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
       throw new Error(`Could not locate source file in program for public module "${moduleName}"`);
     }
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
-    const exports = moduleSymbol ? checker.getExportsOfModule(moduleSymbol) : [];
+    if (!moduleSymbol) {
+      throw new Error(`Expected an external module in "${relPosix}"`);
+    }
+    const exports = checker.getExportsOfModule(moduleSymbol);
     const hasDefaultExport = exports.some((symbol) => symbol.getName() === "default");
     publicModules.push({ name: moduleName, hasDefaultExport });
   }
@@ -335,6 +344,6 @@ export function stageDistPackage(packageRoot) {
   }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   stageDistPackage(process.cwd());
 }

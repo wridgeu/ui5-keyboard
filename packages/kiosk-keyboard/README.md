@@ -151,13 +151,7 @@ Ensure your app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1
 
 ### 1. Installed package + UI5 Tooling (default)
 
-Recommended for published/runtime usage (works in both pure JavaScript and TypeScript apps).
-
-Install the package, keep the library in `manifest.json`, and let UI5 Tooling resolve the prebuilt package from `node_modules`.
-
-```bash
-npm install ui5-lib-kiosk-keyboard
-```
+Recommended for published/runtime usage (works in both pure JavaScript and TypeScript apps). Keep the library in `manifest.json` and let UI5 Tooling resolve the prebuilt package from `node_modules`.
 
 For TypeScript apps, add `"ui5-lib-kiosk-keyboard"` to `compilerOptions.types` in `tsconfig.json` (no `paths` mapping needed):
 

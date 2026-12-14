@@ -244,7 +244,7 @@ The UI5 QUnit suites are served by `ui5 serve` (via each package's `test:qunit` 
 npm test                      # Hotkeys QUnit, kiosk QUnit + desktop e2e, webc unit + component tests
 npm run test:e2e:all-devices  # All E2E across both packages, all devices (one package after the other)
 npm run test:e2e:all-devices:sequential # Same device matrix, with a single Playwright worker per package
-npm run test:packages:smoke   # Build + npm pack dry-run smoke for publishable packages, plus the demo WebC consumption build
+npm run test:packages:smoke   # Clean build + real tarball pack and isolated TS/UI5 consumer smoke checks
 npm run check                 # Full quality gate with smoke checks + sequential multi-device matrix
 ```
 
@@ -276,7 +276,7 @@ npm run test:coverage -w packages/kiosk-keyboard-webc # Coverage (webc only)
 | `unit-qunit` | `test:qunit` for both UI5 libraries, on puppeteer                                                                                                                                                         |
 | `unit-webc`  | the web component's vitest and web-test-runner suites, on playwright chromium                                                                                                                             |
 | `e2e`        | `test:e2e:ci` per package, as two matrix legs; behavioral only (`--ignore-snapshots`); the `kiosk-keyboard` leg also runs FLP e2e (`test:kiosk:e2e:flp`)                                                  |
-| `smoke`      | `test:packages:smoke` (`build:all` plus an `npm pack` dry run per published package) and the standalone webc demo page build (`build:demo-page`)                                                          |
+| `smoke`      | `test:packages:smoke` (`build:all`, real tarball pack, and isolated TS/UI5 consumer smoke checks) and the standalone webc demo page build (`build:demo-page`)                                             |
 
 CI deliberately does not call `npm run check:base`; it re-implements the same chain as jobs so the legs run in parallel and report separately. Like `check:base`, it lints with `lint:ci` (`--deny-warnings`). What it does not cover is the pixel comparison: visual baselines carry no platform suffix, so `e2e` runs the visual specs as render smoke tests only. Compare baselines locally with `npm run check`.
 
