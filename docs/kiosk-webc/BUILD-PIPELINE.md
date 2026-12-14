@@ -4,15 +4,16 @@ The three library packages have different build pipelines because they target di
 
 ## UI5 Libraries (hotkeys, kiosk-keyboard)
 
-These are standard UI5 libraries built by the UI5 CLI:
+Both UI5 libraries are built by the UI5 CLI and staged as self-contained npm package roots under `dist/`:
 
 ```
-src/*.ts  -->  ui5-tooling-transpile  -->  dist/resources/ui5/{namespace}/
+src/*.ts  -->  ui5 build --clean-dest --create-build-manifest  -->  dist/resources/ui5/{namespace}/ + dist/.ui5/build-manifest.json
+          -->  tools/stage-dist-package.mjs                    -->  dist/package.json + dist/index.d.ts + dist/resources/**/*.d.ts(.map) + dist/src/
 ```
 
-The UI5 CLI handles TypeScript transpilation, version replacement, and library packaging. Theming and i18n need no generation step: UI5 libraries use LESS for theming (processed by the UI5 builder) and standard `.properties` files for i18n (resolved at runtime by the UI5 resource bundle mechanism).
+The UI5 CLI handles TypeScript transpilation, version replacement, LESS theming, `.properties` i18n, minification, and library preload generation. `tools/stage-dist-package.mjs` then writes a clean `dist/package.json` (no `scripts` or `devDependencies`, with `#types/*` subpath imports), copies `src/` for editor Go to Definition, emits `.d.ts`/`.d.ts.map` via TypeScript's compiler API, copies any `.gen.d.ts` augmentations alongside them, and generates the ambient `dist/index.d.ts` while verifying `dist/.ui5/build-manifest.json` stays byte-for-byte unchanged.
 
-`kiosk-keyboard` does run one generator, outside the arrow above. `@ui5/ts-interface-generator` emits the committed `src/KioskKeyboard.gen.d.ts` and `src/CustomLayout.gen.d.ts` from the controls' metadata via `npm run generate` (also wired as `prebuild` and `pretypecheck`). It is type-only, produces no runtime output, and is not part of the UI5 CLI build. The files are deliberately committed rather than gitignored, and CI gates drift by running `generate`, staging with `git add -A`, then `git diff --cached --exit-code` over `src/**/*.gen.d.ts` (a plain `git diff` is blind to a newly generated, never-committed file); see the control-authoring conventions in [CLAUDE.md](../../CLAUDE.md). `hotkeys` has no generation step at all.
+`kiosk-keyboard` runs one extra generator before the build: `@ui5/ts-interface-generator` emits the committed `src/KioskKeyboard.gen.d.ts` and `src/CustomLayout.gen.d.ts` from the controls' metadata via `npm run generate` (wired to `prebuild` and `pretypecheck`). CI gates drift by running `generate`, staging with `git add -A`, and diffing `--cached --exit-code` over `src/**/*.gen.d.ts` (see [CLAUDE.md](../../CLAUDE.md)). `hotkeys` has no interface generation step.
 
 ## Web Component (kiosk-keyboard-webc)
 

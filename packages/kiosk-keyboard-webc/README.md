@@ -16,14 +16,6 @@ Native web component variant of the kiosk on-screen keyboard, built on the [UI5 
 <kiosk-keyboard layout="qwerty" controls="my-input"></kiosk-keyboard>
 ```
 
-## Table of Contents
-
-- **Overview & Setup:** [Features](#features) · [Keyboard Overview](#keyboard-overview) · [Installation](#installation) · [Browser Compatibility](#browser-compatibility) · [Consumption Modes](#consumption-modes) · [API Stability](#api-stability)
-- **Component API:** [Attributes / Properties](#attributes--properties) · [Events](#events) · [Text Insertion](#text-insertion) · [Docked Mode and Auto-Show](#docked-mode-and-auto-show) · [Methods](#methods) · [Static API](#static-api) · [DOM Contract](#dom-contract)
-- **Layouts & Input:** [Built-in Layouts](#built-in-layouts) · [Custom Layouts](#custom-layouts) · [Accent Variants](#accent-variants-german-umlauts) · [Function Keys (F1-F12)](#function-keys-f1-f12) · [Subpath Imports](#subpath-imports) · [Composition Middleware](#composition-middleware) · [Icon + Label Rendering](#icon--label-rendering) · [Custom Target Resolver](#custom-target-resolver)
-- **Styling & i18n:** [Internationalization (i18n)](#internationalization-i18n) · [CSS Parts](#css-parts) · [Public CSS Custom Properties](#public-css-custom-properties)
-- **Reference:** [Troubleshooting](#troubleshooting) · [Further Reading](#further-reading) · [Development](#development) · [Project Structure](#project-structure) · [License](#license)
-
 ## Features
 
 - **Standards-based custom element** (`<kiosk-keyboard>`) usable in any framework: plain HTML, React, Vue, Angular

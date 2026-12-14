@@ -61,8 +61,8 @@ jobs:
         with:
           registry-url: https://registry.npmjs.org
 
-      # prepublishOnly builds; OIDC auth via id-token: write
-      - run: npm publish -w packages/hotkeys --provenance --access public
+      # Build and publish the staged native UI5 dist root; OIDC auth via id-token: write
+      - run: npm run build:hotkeys && npm publish ./packages/hotkeys/dist --provenance --access public
         env:
           NODE_AUTH_TOKEN: ""
 
@@ -85,7 +85,7 @@ jobs:
         with:
           registry-url: https://registry.npmjs.org
 
-      - run: npm publish -w packages/kiosk-keyboard --provenance --access public
+      - run: npm run build:kiosk && npm publish ./packages/kiosk-keyboard/dist --provenance --access public
         env:
           NODE_AUTH_TOKEN: ""
 

@@ -10,54 +10,12 @@
 
 > Part of the [ui5-keyboard](../../README.md) monorepo. See also: [ui5-lib-kiosk-keyboard](../kiosk-keyboard/README.md) and [kiosk-keyboard-webc](../kiosk-keyboard-webc/README.md).
 
-Declarative keyboard shortcut management for SAPUI5/OpenUI5 applications.
+Document-level keyboard shortcut management (`ui5.hotkeys`) for SAPUI5/OpenUI5 applications: scope-based activation, cross-platform modifier normalization, multi-key sequences, hotkey recording, and UI5 lifecycle integration.
 
 > [!IMPORTANT]
 > **UI5 compatibility**
 > Declared floor: UI5 1.136, a long-term-maintenance (LTS) release and the lowest version SAP's UI5 tooling accepts in `manifest.json`. The package is built, type-checked, and tested against 1.136.
 > True implementation floor: UI5 1.120. The library only uses APIs available since 1.120 (`DataType.registerEnum()`, `Lib.init({ apiVersion: 2 })`), so apps pinned to an older LTS down to 1.120 work too.
-> `Lib.init()` is available from 1.118, so it does not raise the floor.
-
-A UI5 TypeScript library (`ui5.hotkeys`) providing document-level keyboard shortcuts with scope-based activation, cross-platform modifier normalization, multi-key sequences, hotkey recording, and proper UI5 lifecycle integration.
-
-## Table of Contents
-
-- [Features](#features)
-- [Installation](#installation)
-  - [1. Installed package + UI5 Tooling (default)](#1-installed-package--ui5-tooling-default)
-  - [2. Source package + UI5 Tooling transpilation](#2-source-package--ui5-tooling-transpilation)
-  - [3. Static middleware escape hatch](#3-static-middleware-escape-hatch)
-- [Quick Start](#quick-start)
-- [API Stability](#api-stability)
-- [HotkeyManager](#hotkeymanager)
-  - [Registration](#registration)
-  - [Registration Options](#registration-options)
-  - [Registration Handle](#registration-handle)
-  - [Registration Group](#registration-group)
-    - [Groups and Lifecycle](#groups-and-lifecycle)
-    - [Reducing Boilerplate with a Controller Extension](#reducing-boilerplate-with-a-controller-extension)
-    - [Scope Stacking](#scope-stacking)
-    - [Popup Overlay Pattern](#popup-overlay-pattern)
-    - [Router Integration (Group-Level)](#router-integration-group-level)
-    - [FLP Component Pattern](#flp-component-pattern)
-  - [Scope Management](#scope-management)
-  - [Router Integration](#router-integration)
-  - [Unhandled Key Callback](#unhandled-key-callback)
-  - [Target Elements](#target-elements)
-  - [Suspend Guard](#suspend-guard)
-- [Sequences](#sequences)
-- [KeyStateTracker](#keystatetracker)
-- [HotkeyRecorder](#hotkeyrecorder)
-- [Validation](#validation)
-- [Utility Functions](#utility-functions)
-- [Library Enums & Constants](#library-enums--constants)
-  - [ConflictBehavior Examples](#conflictbehavior-examples)
-- [Type-safe Hotkey Strings](#type-safe-hotkey-strings)
-- [Further Reading](#further-reading)
-- [Troubleshooting](#troubleshooting)
-- [Compared to `sap.ui.core.CommandExecution`](#compared-to-sapuicorecommandexecution)
-- [When NOT to Use This Library](#when-not-to-use-this-library)
-- [License](#license)
 
 ## Features
 
@@ -108,15 +66,13 @@ npm install ui5-lib-hotkeys
 
 In this monorepo, dependencies are managed via npm workspaces (`npm install` at the root).
 
-The package ships:
+The published npm package ships the prebuilt UI5 library root directly:
 
-- the UI5 source project (`src/`, `ui5.yaml`) for source-first development
-- the prebuilt distributable under `dist/resources/ui5/hotkeys/`
-- build metadata under `dist/.ui5/build-manifest.json`
+- native `.ui5/build-manifest.json` at the package root so UI5 CLI reuses the prebuild with no transpiler required
+- prebuilt runtime assets under `resources/ui5/hotkeys/` (minified JS and `library-preload.js`)
+- TypeScript declarations (`index.d.ts`, `.d.ts`, `.d.ts.map`) and `src/` sources for editor Go to Definition
 
-That gives you 3 supported consumption modes. No project shim is required.
-
-Before choosing a mode, declare the library in your app `manifest.json`:
+Declare the library in your app `manifest.json`:
 
 ```json
 {
@@ -130,16 +86,20 @@ Before choosing a mode, declare the library in your app `manifest.json`:
 }
 ```
 
-Ensure your app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1.136**, the libraries' declared LTS floor. The code only needs 1.120, so an app pinned to an older LTS down to 1.120 also works.
+Ensure your app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1.136**, the declared LTS floor (apps pinned down to 1.120 also work).
 
 ### 1. Installed package + UI5 Tooling (default)
 
-Recommended for published/runtime usage.
+Recommended for published/runtime usage (works in both pure JavaScript and TypeScript apps). Keep the library in `manifest.json` and let UI5 Tooling resolve the prebuilt package from `node_modules`.
 
-Install the package, keep the library in `manifest.json`, and let UI5 Tooling resolve it from `node_modules`.
+For TypeScript apps, add `"ui5-lib-hotkeys"` to `compilerOptions.types` in `tsconfig.json` (no `paths` mapping needed):
 
-```bash
-npm install ui5-lib-hotkeys
+```json
+{
+  "compilerOptions": {
+    "types": ["@openui5/types", "ui5-lib-hotkeys"]
+  }
+}
 ```
 
 If your app build should copy the library resources into the app `dist/`, add the UI5 project name to `builder.settings.includeDependency`:
@@ -154,8 +114,8 @@ builder:
 > [!NOTE]
 >
 > - Use the UI5 project name `ui5.hotkeys` here, not the npm package name `ui5-lib-hotkeys`.
-> - `includeDependency` is a build concern. `ui5 serve` can resolve the installed UI5 dependency without it.
-> - The packaged build manifest exists so the distributable can be reused as a build result in dist-based setups instead of always rebuilding from source.
+> - `includeDependency` is a build concern. `ui5 serve` resolves the installed UI5 dependency without it.
+> - Because `.ui5/build-manifest.json` sits at the package root, UI5 CLI skips rebuilding the library and reuses the prebuilt assets directly.
 
 If you deploy the built app to a plain static server while bootstrapping UI5 from CDN, also map the library namespace to the copied `resources/` folder:
 
@@ -172,11 +132,9 @@ If you deploy the built app to a plain static server while bootstrapping UI5 fro
 ></script>
 ```
 
-### 2. Source package + UI5 Tooling transpilation
+### 2. Workspace checkout + UI5 Tooling transpilation
 
-Recommended for monorepos and local development when you want to work against the library source instead of the prebuilt distributable.
-
-Enable dependency transpilation in both the build task and dev server middleware:
+For monorepos and local development against a source checkout (where `ui5.yaml` is at the workspace root). Enable dependency transpilation in both the build task and dev server middleware:
 
 ```yaml
 builder:
@@ -184,9 +142,9 @@ builder:
     - name: ui5-tooling-transpile-task
       afterTask: replaceVersion
       configuration:
-        transpileDependencies: true # source-mode only: transpiles the library's shipped src/*.ts (dist needs none)
+        transpileDependencies: true
         transformTypeScript:
-          allowDeclareFields: true # match the library build; keeps the TS controls' typed class fields
+          allowDeclareFields: true
 server:
   customMiddleware:
     - name: ui5-tooling-transpile-middleware
@@ -199,13 +157,12 @@ server:
 
 > [!NOTE]
 >
-> - No `framework.libraries` entry is required for `ui5.hotkeys`; this is a custom UI5 dependency, not a framework library.
-> - Keep using the `manifest.json` dependency shown above.
-> - If your app build should include the library resources in its own `dist/`, keep `builder.settings.includeDependency: [ui5.hotkeys]` in addition to the transpile setup.
+> - Do not add `ui5.hotkeys` under `framework.libraries`; it is a custom UI5 dependency, not a framework library.
+> - Keep the `manifest.json` dependency shown above, and keep `builder.settings.includeDependency: [ui5.hotkeys]` if your app build should bundle the library resources.
 
 ### 3. Static middleware escape hatch
 
-Use this when you want explicit runtime serving from the dependency's distributable and do not want the dependency to participate in your app's UI5 dependency resolution.
+Use this when you want explicit runtime serving without the package joining your app's UI5 dependency graph.
 
 ```bash
 npm install -D ui5-middleware-servestatic
@@ -218,7 +175,7 @@ server:
       afterMiddleware: compression
       mountPath: /resources/ui5/hotkeys/
       configuration:
-        npmPackagePath: ui5-lib-hotkeys/dist/resources/ui5/hotkeys
+        npmPackagePath: ui5-lib-hotkeys/resources/ui5/hotkeys
 ```
 
 Notes:
