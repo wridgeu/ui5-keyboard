@@ -1,19 +1,10 @@
-<h1 align="center">ui5-keyboard (kiosk, hotkey)</h1>
+<h1 align="center">ui5-keyboard</h1>
 
 <p align="center">
-A keyboard mono-repo for the web: declarative <strong>hotkeys</strong> and an on-screen <strong>virtual keyboard</strong>, shipped both as SAPUI5/OpenUI5 TypeScript libraries and as a framework-agnostic Web Component.
+Declarative <strong>hotkeys</strong> and an on-screen <strong>virtual keyboard</strong> for SAPUI5/OpenUI5 and the web.
 </p>
 
-<p align="center">
-  <a href="#packages">Packages</a> ·
-  <a href="#live-demo">Live Demo</a> ·
-  <a href="#kiosk-keyboard-theme-preview">Theme Preview</a> ·
-  <a href="#getting-started">Getting Started</a> ·
-  <a href="#development">Development</a> ·
-  <a href="#documentation">Documentation</a>
-</p>
-
-This repository bundles two complementary capabilities (keyboard shortcut management and a touch-friendly virtual keyboard) packaged for different runtimes. It is an npm-workspaces mono-repo: two UI5-native libraries, a standalone Web Component variant of the virtual keyboard, and a demo app that exercises all of them. Pick the package that matches your stack; each is independently consumable and versioned.
+An npm-workspaces monorepo with two UI5-native TypeScript libraries, a framework-agnostic Web Component variant of the virtual keyboard, and a demo app exercising all three. Each library is independently consumable and versioned.
 
 > [!CAUTION]
 > Large parts of this project were _vibe coded_. I built it with heavy AI assistance while recovering from wrist surgery, one hand and speech-to-text only. If you find rough edges, that is probably why.
@@ -47,26 +38,21 @@ Full-size inline keyboard across all four SAP Horizon themes:
 
 ## Getting Started
 
-For full API details, configuration options, and troubleshooting, see each package's README:
-
-- **[`ui5-lib-hotkeys` README](./packages/hotkeys/README.md)**
-- **[`ui5-lib-kiosk-keyboard` README](./packages/kiosk-keyboard/README.md)**
-- **[`kiosk-keyboard-webc` README](./packages/kiosk-keyboard-webc/README.md)**
-
 ### Consumption Modes (UI5 Libraries)
 
-Both UI5-native libraries (`ui5-lib-hotkeys` and `ui5-lib-kiosk-keyboard`) ship:
+Both UI5 libraries (`ui5-lib-hotkeys` and `ui5-lib-kiosk-keyboard`) publish their prebuilt UI5 `dist/` output as the npm package root:
 
-- the source UI5 project (`src/`, `ui5.yaml`) for source-first UI5 Tooling consumption
-- prebuilt `dist/resources/...` artifacts, typings, and `dist/.ui5/build-manifest.json` for direct dist serving and tooling reuse
+- native `.ui5/build-manifest.json` at the package root so UI5 CLI reuses the prebuild with no transpiler required
+- prebuilt runtime assets under `resources/ui5/{namespace}/` (minified JS, `library-preload.js`, compiled themes, i18n)
+- TypeScript declarations (`index.d.ts`, `.d.ts`, `.d.ts.map`, plus `.gen.d.ts` for `ui5.kiosk`) and `src/` for editor Go to Definition
 
-That enables three app-side consumption modes, with no project shim required:
+Supported consumption modes (no project shim required):
 
-1. **Installed package + UI5 Tooling** (default, recommended). Resolve the library from `node_modules`. Add the UI5 project name (`ui5.hotkeys`, `ui5.kiosk`) to `builder.settings.includeDependency` if your build should copy the resources into `dist/`; for CDN-bootstrapped static deploys, map the namespaces via `data-sap-ui-resource-roots`.
-2. **Source package + UI5 Tooling transpilation** (monorepos, local dev). Enable `ui5-tooling-transpile` with `transpileDependencies: true` in both the build task and the dev-server middleware.
-3. **Static middleware escape hatch**. Serve the dist `resources/` via `ui5-middleware-servestatic`, without the dependency joining your app's UI5 dependency resolution.
+1. **Installed package + UI5 Tooling** (default, recommended). Install from npm and let UI5 Tooling resolve the prebuilt library from `node_modules` (works in both JavaScript and TypeScript apps). Add the UI5 project name (`ui5.hotkeys`, `ui5.kiosk`) to `builder.settings.includeDependency` when your app build should bundle the library resources into `dist/`. For CDN-bootstrapped static deploys, map the namespaces via `data-sap-ui-resource-roots`. In TypeScript apps, add `"ui5-lib-hotkeys"` / `"ui5-lib-kiosk-keyboard"` to `compilerOptions.types`.
+2. **Workspace checkout + UI5 Tooling transpilation** (monorepo / local source dev). Enable `ui5-tooling-transpile` with `transpileDependencies: true` in both the build task and dev-server middleware.
+3. **Static middleware escape hatch**. Serve `resources/ui5/{namespace}` via `ui5-middleware-servestatic` when you do not want the package to join your app's UI5 dependency graph.
 
-Per-package `ui5.yaml`, CDN, and middleware snippets are in the package READMEs ([hotkeys](./packages/hotkeys/README.md), [kiosk-keyboard](./packages/kiosk-keyboard/README.md)). Neither library needs CSP exceptions (no `eval`, inline script, or remote connections); under a strict Content-Security-Policy, self-hosting the copied `resources/` avoids any cross-origin `script-src` allowance.
+Per-package `ui5.yaml`, CDN, and middleware snippets are in [hotkeys](./packages/hotkeys/README.md) and [kiosk-keyboard](./packages/kiosk-keyboard/README.md). Neither library requires CSP exceptions (no `eval`, inline script, or remote connections); self-hosting the copied `resources/` avoids cross-origin `script-src` rules.
 
 In all three modes, declare the custom libraries in your app `manifest.json`:
 
@@ -176,7 +162,7 @@ onInit(): void {
 Both UI5 libraries use standard UI5 lifecycle management (`destroy()`) and coexist on the same page without conflicts. Whether a virtual key tap can reach a hotkey depends on `fKeyMode`:
 
 - **`Virtual`** (the default): the keyboard fires its own `keyPress` event and no native `keydown`, so taps never trigger hotkeys registered via `HotkeyManager`.
-- **`Native`**: F-key taps dispatch a real bubbling, cancelable `keydown`, and `HotkeyManager` does not filter on `isTrusted`, so a matching hotkey can run. Whether it does is then up to `ignoreInputs` — under the default `"auto"`, a single-key or Alt/Shift-only hotkey is suppressed while the focused target is editable.
+- **`Native`**: F-key taps dispatch a real bubbling, cancelable `keydown`, and `HotkeyManager` does not filter on `isTrusted`, so a matching hotkey can run. Whether it does is then up to `ignoreInputs`: under the default `"auto"`, a single-key or Alt/Shift-only hotkey is suppressed while the focused target is editable.
 
 ## Development
 

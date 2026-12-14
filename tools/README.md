@@ -89,20 +89,26 @@ Run via `npm run test:lint-plugins` (also part of `check:base` and CI).
 
 Declares the plugin container and rule types the three plugins annotate against through JSDoc `@type`, derived from oxlint's own `RuleTester` signature and checked by `npm run typecheck:tools`.
 
+## `stage-dist-package.mjs`
+
+Stages `dist/` inside `packages/hotkeys` and `packages/kiosk-keyboard` as a publishable npm package root immediately after `ui5 build --clean-dest --create-build-manifest`.
+
+- Keeps `dist/.ui5/build-manifest.json` byte-for-byte identical to UI5 Tooling's output so installed consumers reuse the prebuilt library with no transpiler configured.
+- Writes a clean `dist/package.json` without `scripts`, `devDependencies`, or `"type": "module"`, adding `main`, `types`, `exports`, `imports` (`#types/*`), and `files`.
+- Copies `README.md`, `LICENSE`, `CHANGELOG.md`, and `src/**/*.ts` (for editor Go to Definition).
+- Emits `.d.ts` and `.d.ts.map` via TypeScript's compiler API, copies any `.gen.d.ts` augmentations alongside them, inspects exports via the TypeChecker, and writes the ambient `dist/index.d.ts`.
+
+Unit tests live in `stage-dist-package.test.mjs` and run under `npm run test:lint-plugins`.
+
 ## `check-package-smoke.mjs`
 
-Packaging smoke check for the publishable packages.
+End-to-end packaging smoke check for all three publishable packages (`ui5-lib-hotkeys`, `ui5-lib-kiosk-keyboard`, and `kiosk-keyboard-webc`).
 
-- `npm run test:packages:smoke` runs `npm run clean && npm run build:all` first, so every package and the demo app are rebuilt from a clean tree before anything is inspected. The orchestration is npm workspaces, not a spawn helper.
-- Building `packages/demo-app` exercises the `ui5-tooling-modules` `<kiosk-keyboard>` consumption path at build time against the freshly built web component (runtime consumption is covered by the e2e suites)
-- The script then runs a single `npm pack --dry-run --json` across the three publishable workspaces, verifies contract-critical files are present in each tarball (UI5 build manifests, compiled themes, `library-preload.js`, i18n bundles, WebC bundles, `.d.ts` declarations, and subpath export targets), and checks that each package's committed `LICENSE` matches the repo root `LICENSE`
+- `npm run test:packages:smoke` runs `npm run clean && npm run build:all` first so every library and the demo app are rebuilt from a clean tree.
+- Packs real tarballs (`npm pack --ignore-scripts --json`) from `packages/hotkeys/dist`, `packages/kiosk-keyboard/dist`, and `packages/kiosk-keyboard-webc` into an isolated temp directory outside the workspace, checks `LICENSE` parity against the repo root, and verifies required and forbidden archive entries.
+- Installs the two UI5 library tarballs into an isolated consumer directory (no workspace links or source path aliases), verifies staged `package.json` hygiene and all `.d.ts.map` source targets, compiles strict TypeScript consumers (`skipLibCheck: false`) under both `Bundler` and `NodeNext` with both TS 6 (`tsc6`) and TS 7 (`tsc`) including `@ts-expect-error` negative checks, and runs a pure-JS UI5 CLI consumer (`ui5 ls --flat` and `ui5 build --include-dependency ui5.hotkeys --include-dependency ui5.kiosk`) with no transpiler configured.
 
-Requires `npm_execpath` (set by npm for every script it runs), so it must be run via `npm run test:packages:smoke` rather than with `node` directly. Without it the script fails fast with a clear message; spawning `npm.cmd` directly throws EINVAL on Windows since Node 18.20 (CVE-2024-27980 hardening), so the pack call re-invokes `npm_execpath` with the current Node binary.
-
-### Native alternatives considered (2026-06-11)
-
-- `check-package-smoke.mjs`: [publint](https://publint.dev/) validates `package.json` (`exports`, `files`, module formats) against the published file list, but does not rebuild the packages or assert that specific build artifacts (UI5 `build-manifest.json`, the WebC bundle) land in the tarball, which is what this script gates. [@arethetypeswrong/cli](https://github.com/arethetypeswrong/arethetypeswrong.github.io) checks type resolution only. Neither replaces the script; kept.
-- Demo WebC consumption: building `packages/demo-app` against the webc output exercises the `ui5-tooling-modules` path. No maintained generic tool covers this, so it is folded into this script.
+Requires `npm_execpath` (set by npm for every script it runs), so run it via `npm run test:packages:smoke` rather than with `node` directly. Spawning `npm.cmd` directly throws EINVAL on Windows since Node 18.20 (CVE-2024-27980 hardening), so the script re-invokes `npm_execpath` with `process.execPath`.
 
 ## `check-twin-drift.mjs`
 

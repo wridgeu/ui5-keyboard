@@ -10,25 +10,12 @@
 
 > Part of the [ui5-keyboard](../../README.md) monorepo. See also: [ui5-lib-hotkeys](../hotkeys/README.md) and [kiosk-keyboard-webc](../kiosk-keyboard-webc/README.md).
 
-On-screen virtual keyboard control for SAPUI5/OpenUI5 kiosk and touch applications.
+On-screen virtual keyboard UI5 control (`ui5.kiosk`) for SAPUI5/OpenUI5 kiosk and touch applications: SAP Horizon theming, multiple layouts, Shift/Caps Lock, docked mode with auto-show, and accessible touch/keyboard input.
 
 > [!IMPORTANT]
 > **UI5 compatibility**
 > Declared floor: UI5 1.136, a long-term-maintenance (LTS) release and the lowest version SAP's UI5 tooling accepts in `manifest.json`. The package is built, type-checked, and tested against 1.136.
 > True implementation floor: UI5 1.120. The library only uses APIs available since 1.120 (`DataType.registerEnum()`, `Localization.getLanguageTag()`, `Lib.init({ apiVersion: 2 })`), so apps pinned to an older LTS down to 1.120 work too.
-> `Lib.init()` is available from 1.118, so it does not raise the floor.
-
-A UI5 TypeScript library (`ui5.kiosk`) providing a themed, accessible virtual keyboard that types into any UI5 input control. Supports multiple layouts, Shift/Caps Lock, docked mode with auto-show, and integrates with SAP Horizon theming.
-
-## Table of Contents
-
-- **Overview & Setup:** [Features](#features) · [Visual Overview](#visual-overview) · [Installation](#installation) · [Browser Compatibility](#browser-compatibility) · [Getting Started](#getting-started) · [Quick Start](#quick-start) · [API Stability](#api-stability)
-- **Control API:** [KioskKeyboard Control](#kioskkeyboard-control) ([Properties](#properties), [Associations](#associations), [Aggregations](#aggregations), [Events](#events), [Public Methods](#public-methods), [Static Methods](#static-methods), [DOM Contract](#dom-contract)) · [Custom Layouts](#custom-layouts)
-- **Layouts & Input:** [Layouts](#layouts) · [Composition Middleware](#composition-middleware) · [Function Keys (F1-F12)](#function-keys-f1-f12) · [Locale-Based Default Layout](#locale-based-default-layout) · [Docked Mode](#docked-mode) · [Auto-Show](#auto-show) · [Text Insertion](#text-insertion) · [Interop Cookbook](#interop-cookbook) · [Auto-Type](#auto-type) · [controls](#controls) · [Icon + Label Rendering](#icon--label-rendering) · [Custom Target Resolver](#custom-target-resolver) · [Mobile Keyboard Detection](#mobile-keyboard-detection) · [Shift & Caps Lock](#shift--caps-lock)
-- **Styling, a11y & i18n:** [Accessibility](#accessibility) · [Theming](#theming) · [Internationalization (i18n)](#internationalization-i18n) · [Library Enums & Constants](#library-enums--constants)
-- **Reference:** [Development](#development) · [Further Reading](#further-reading) · [Troubleshooting](#troubleshooting) · [When NOT to Use This Library](#when-not-to-use-this-library) · [License](#license)
-
----
 
 ## Features
 
@@ -78,8 +65,6 @@ A UI5 TypeScript library (`ui5.kiosk`) providing a themed, accessible virtual ke
 - `aria-disabled` on disabled state
 - Configurable `ariaLabel` for the keyboard group
 
----
-
 ## Visual Overview
 
 ### Theme Preview
@@ -105,8 +90,6 @@ Keys support different visual styles via the `type` property in `KeyDefinition`:
 - **Default**: visible border, SAP button background. Used for character keys.
 - **Modifier**: transparent background, no border (Lite button style). Used for Shift, Caps Lock, layout switchers, F-keys (F1-F12), and navigation keys (Home, End, Arrows, PgUp, PgDn).
 - **Action**: emphasized style (blue). Used for Enter, Backspace.
-
----
 
 ## Installation
 
@@ -144,15 +127,13 @@ the app's on ordinary specificity.
 
 ## Getting Started
 
-The package ships:
+The published npm package ships the prebuilt UI5 library root directly:
 
-- the UI5 source project (`src/`, `ui5.yaml`) for source-first development
-- the prebuilt distributable under `dist/resources/ui5/kiosk/`
-- build metadata under `dist/.ui5/build-manifest.json`
+- native `.ui5/build-manifest.json` at the package root so UI5 CLI reuses the prebuild with no transpiler required
+- prebuilt runtime assets under `resources/ui5/kiosk/` (minified JS, `library-preload.js`, compiled themes, and i18n bundles)
+- TypeScript declarations (`index.d.ts`, `.d.ts`, `.d.ts.map`, `KioskKeyboard.gen.d.ts`, `CustomLayout.gen.d.ts`) and `src/` sources for editor Go to Definition
 
-That gives you 3 supported consumption modes. No project shim is required.
-
-Before choosing a mode, declare the library dependency in your app `manifest.json`:
+Declare the library dependency in your app `manifest.json`:
 
 ```json
 {
@@ -166,16 +147,26 @@ Before choosing a mode, declare the library dependency in your app `manifest.jso
 }
 ```
 
-Ensure your app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1.136**, the libraries' declared LTS floor. The code only needs 1.120, so an app pinned to an older LTS down to 1.120 also works.
+Ensure your app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1.136**, the declared LTS floor (apps pinned down to 1.120 also work).
 
 ### 1. Installed package + UI5 Tooling (default)
 
-Recommended for published/runtime usage.
+Recommended for published/runtime usage (works in both pure JavaScript and TypeScript apps).
 
-Install the package, keep the library in `manifest.json`, and let UI5 Tooling resolve it from `node_modules`.
+Install the package, keep the library in `manifest.json`, and let UI5 Tooling resolve the prebuilt package from `node_modules`.
 
 ```bash
 npm install ui5-lib-kiosk-keyboard
+```
+
+For TypeScript apps, add `"ui5-lib-kiosk-keyboard"` to `compilerOptions.types` in `tsconfig.json` (no `paths` mapping needed):
+
+```json
+{
+  "compilerOptions": {
+    "types": ["@openui5/types", "ui5-lib-kiosk-keyboard"]
+  }
+}
 ```
 
 If your app build should copy the library resources into the app `dist/`, add the UI5 project name to `builder.settings.includeDependency`:
@@ -190,8 +181,8 @@ builder:
 > [!NOTE]
 >
 > - Use the UI5 project name `ui5.kiosk` here, not the npm package name `ui5-lib-kiosk-keyboard`.
-> - `includeDependency` is a build concern. `ui5 serve` can resolve the installed UI5 dependency without it.
-> - The packaged build manifest exists so the distributable can be reused as a build result in dist-based setups instead of always rebuilding from source.
+> - `includeDependency` is a build concern. `ui5 serve` resolves the installed UI5 dependency without it.
+> - Because `.ui5/build-manifest.json` sits at the package root, UI5 CLI skips rebuilding the library and reuses the prebuilt assets directly.
 
 If you deploy the built app to a plain static server while bootstrapping UI5 from CDN, also map the library namespace to the copied `resources/` folder:
 
@@ -208,11 +199,9 @@ If you deploy the built app to a plain static server while bootstrapping UI5 fro
 ></script>
 ```
 
-### 2. Source package + UI5 Tooling transpilation
+### 2. Workspace checkout + UI5 Tooling transpilation
 
-Recommended for monorepos and local development when you want to work against the library source instead of the prebuilt distributable.
-
-Enable dependency transpilation in both the build task and dev server middleware:
+For monorepos and local development against a source checkout (where `ui5.yaml` is at the workspace root). Enable dependency transpilation in both the build task and dev server middleware:
 
 ```yaml
 builder:
@@ -220,9 +209,9 @@ builder:
     - name: ui5-tooling-transpile-task
       afterTask: replaceVersion
       configuration:
-        transpileDependencies: true # source-mode only: transpiles the library's shipped src/*.ts (dist needs none)
+        transpileDependencies: true
         transformTypeScript:
-          allowDeclareFields: true # match the library build; keeps the TS controls' typed class fields
+          allowDeclareFields: true
 server:
   customMiddleware:
     - name: ui5-tooling-transpile-middleware
@@ -235,13 +224,12 @@ server:
 
 > [!NOTE]
 >
-> - Do not add `ui5.kiosk` under `framework.libraries`; this is a custom UI5 dependency, not a framework library.
-> - Keep using the `manifest.json` dependency shown above.
-> - If your app build should include the library resources in its own `dist/`, keep `builder.settings.includeDependency: [ui5.kiosk]` in addition to the transpile setup.
+> - Do not add `ui5.kiosk` under `framework.libraries`; it is a custom UI5 dependency, not a framework library.
+> - Keep the `manifest.json` dependency shown above, and keep `builder.settings.includeDependency: [ui5.kiosk]` if your app build should bundle the library resources.
 
 ### 3. Static middleware escape hatch
 
-Use this when you want explicit runtime serving from the dependency's distributable and do not want the dependency to participate in your app's UI5 dependency resolution.
+Use this when you want explicit runtime serving without the package joining your app's UI5 dependency graph.
 
 ```bash
 npm install -D ui5-middleware-servestatic
@@ -254,7 +242,7 @@ server:
       afterMiddleware: compression
       mountPath: /resources/ui5/kiosk/
       configuration:
-        npmPackagePath: ui5-lib-kiosk-keyboard/dist/resources/ui5/kiosk
+        npmPackagePath: ui5-lib-kiosk-keyboard/resources/ui5/kiosk
 ```
 
 Notes:
@@ -278,8 +266,6 @@ await Lib.load({ name: "ui5.kiosk" });
 For kiosk terminals where the keyboard is always needed, eager loading (the default, no `"lazy"` flag) is simpler.
 
 Use the control in your view or controller as shown in [Quick Start](#quick-start) below.
-
----
 
 ## Quick Start
 
@@ -568,8 +554,6 @@ const firstKey = keyboard.getDomRef()?.querySelector(DOM.selectors.key);
 
 This contract is read-only and stable for DOM hooks. It is not the styling API; continue to customize appearance through the documented `--ui5KioskKeyboard-*` CSS custom properties.
 
----
-
 ## Layouts
 
 The library ships with thirteen built-in layouts:
@@ -758,8 +742,6 @@ The five non-Latin built-in layouts (`ja-romaji`, `ja-kana`, `ja-kana-compact`, 
 
 Declaring a variant table while `accentVariants` is off applies nothing, and logs a warning saying so.
 
----
-
 ## Composition Middleware
 
 Some scripts require processing between key press and text insertion. For example, Japanese Kana needs dakuten/handakuten composition (ka + dakuten = ga), and Korean Hangul needs jamo-to-syllable composition (individual consonants and vowels combine into syllable blocks).
@@ -832,8 +814,6 @@ Middleware lifecycle:
 
 - **Another writer changed the target** mid-composition (e.g. `setValue` from a suggestion pick): the composition ends without writing, so the foreign text is never overwritten.
 - **Caret moved** off the preedit's end on a focused target: the preedit is committed in place and the next jamo composes at the new caret.
-
----
 
 ## Function Keys (F1-F12)
 
@@ -1035,8 +1015,6 @@ const sapLayout: LayoutDefinition = [
 
 An F-key tap spends one-shot Shift like any other non-modifier key (Caps Lock is unaffected), and the `shiftKey` parameter is passed along so applications can distinguish shifted F-key presses.
 
----
-
 ## Locale-Based Default Layout
 
 When no explicit `layout` is provided, the keyboard auto-detects the appropriate layout from the UI5 locale. This uses `Localization.getLanguageTag()` from `sap/base/i18n/Localization`, which resolves from all UI5 language sources (URL `sap-ui-language` param, bootstrap config, browser settings).
@@ -1081,8 +1059,6 @@ An explicit `layout` property always takes priority over locale detection:
 <kiosk:KioskKeyboard />
 ```
 
----
-
 ## Docked Mode
 
 When `docked="true"`, the keyboard anchors to the bottom of the viewport with a slide-in/out transition:
@@ -1103,8 +1079,6 @@ The docked keyboard uses `position: fixed` with `z-index: var(--ui5KioskKeyboard
 With `mobileKeyboard="Auto"` (the default), phones and tablets (per `sap/ui/Device`; a touch laptop counts as desktop) intentionally defer to the native on-screen keyboard. In that mode, calling `show()` keeps the custom docked keyboard closed. Set `mobileKeyboard="Custom"` to always open the UI5 control regardless of device.
 
 `show()` - and the auto-show and `controls` focus paths - also does nothing while the keyboard is `visible="false"`. Hiding an open keyboard closes it; `setVisible(true)` does not reopen it, call `show()`.
-
----
 
 ## Auto-Show
 
@@ -1292,8 +1266,6 @@ When the user tabs from a numeric input to a text input, the keyboard switches b
 
 Setting `keyboardType` explicitly (via XML, constructor, or `setKeyboardType()`) disables auto-type detection. The keyboard respects the explicit type and never overrides it. Call `resetKeyboardType()` to re-enable auto-type. The `keyboardTypeChange` event reports whether a change was auto-detected via its `autoDetected` parameter.
 
----
-
 ## controls
 
 The `controls` property provides declarative input targeting. List one or more input control IDs and the keyboard will automatically target whichever one last received focus.
@@ -1345,8 +1317,6 @@ For fully dynamic targeting at runtime, call `setControls()` imperatively:
 keyboard.setControls([myDynamicControl.getId()]);
 keyboard.show();
 ```
-
----
 
 ## Icon + Label Rendering
 
@@ -1531,8 +1501,6 @@ The UI5 renderer decomposes key content rendering into overridable methods for s
 
 Override these in a custom renderer to restructure the icon/label composition entirely.
 
----
-
 ## Custom Target Resolver
 
 By default, the keyboard calls `getFocusDomRef()` on the target control and checks whether the returned element is a native `<input>` or `<textarea>`. For standard UI5 controls (`sap.m.Input`, `sap.m.StepInput`, `sap.m.TextArea`), this already returns the native input directly, so no further traversal is needed.
@@ -1593,8 +1561,6 @@ The callback receives the focused `HTMLElement` (the host element / DOM ref of t
 - The native `<input>` or `<textarea>` to type into, **or**
 - `null` to fall back to the next resolver in the chain
 
----
-
 ## Mobile Keyboard Detection
 
 The `mobileKeyboard` property controls whether the KioskKeyboard or the native on-screen keyboard is used.
@@ -1620,8 +1586,6 @@ When the KioskKeyboard is active, it sets `inputmode="none"` on the focused inpu
 - Restoration runs on `close()` / `destroy()`, immediately on `setVisible(false)` (which closes the keyboard), and for an open keyboard set to `enabled="false"` once focus leaves the input.
 - For shared targets, restoration is ref-counted: the original `inputmode` is restored only after the last keyboard instance releases that input.
 
----
-
 ## Shift & Caps Lock
 
 The Shift key follows a three-state cycle:
@@ -1637,8 +1601,6 @@ Tap Shift  →  Off
 ```
 
 When Shift is active, the renderer shows uppercase labels and the Shift key gets the `ui5KioskKey--shiftActive` CSS class.
-
----
 
 ## Accessibility
 
@@ -1660,8 +1622,6 @@ When Shift is active, the renderer shows uppercase labels and the Shift key gets
 - Keycaps written in a script other than the UI language carry a `lang` attribute on their label, so a screen reader announces them with that language's pronunciation rules (WCAG 2.2 SC 3.1.2 Language of Parts). The built-in `arabic`, `ja-kana`, `ja-kana-compact` and `ko-hangul` layouts declare `ar` / `ja` / `ja` / `ko`; `ja-romaji` declares none, because its keycaps are Latin letters and JIS punctuation and only the text they compose is Japanese. The attribute sits on the key label alone, since the keyboard's own label and its live region are UI-language text. Only a key that types a character carries the layout's script: space and the action keys take their label from i18n, and a layout-switch key is a control affordance rather than keycap content. A custom layout declares its own with the `keycapLang` property of a `customLayouts` entry
 - Closing the keyboard or switching targets fires a `change` event on modified single-line inputs (mirrors physical keyboard commit behavior)
 - Keys hold a 24x24 CSS px floor on both axes, meeting the WCAG 2.5.8 minimum touch target size, and grow with the root font size. The inline half is lifted below a 20rem-wide keyboard, where the densest rows cannot fit a full set of floored keys: keys shrink to fit there so that every key stays reachable rather than being clipped off the edge of a center-justified row. Below that width the 24x24 minimum is therefore not met. The block half holds at every width, so a `--ui5KioskKeyboard-keyHeight` set below 24px is raised to it, and a keyboard in a height-capped container clips rather than shrinking past the floor.
-
----
 
 ## Theming
 
@@ -1788,8 +1748,6 @@ set any property at any number of breakpoints.
 For a complete guide covering all built-in breakpoints, row wrapping behavior, and patterns for switching entire layouts per device size, see the [Responsive Layout Patterns](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md) guide.
 
 See [Visual Overview](#visual-overview) for the four SAP Horizon theme previews and key-type states. Both `compact` and `cozy` content densities are supported with adjusted key heights and spacing.
-
----
 
 ## Internationalization (i18n)
 
@@ -1944,8 +1902,6 @@ Import the resolver type for type-safe usage:
 import type { I18nResolver } from "ui5/kiosk/types";
 ```
 
----
-
 ## Library Enums & Constants
 
 The library exports TypeScript string enums and frozen `const` objects for type-safe comparisons. The UI5 property enums (`KeyboardLayout`, `KeyboardType`, `MobileKeyboard`, `FKeyMode`, `LayoutChangeReason`, and `LayoutRole` from [Custom Layouts](#custom-layouts)) are string enums registered via `DataType.registerEnum()` for XML view binding. `LayoutFacet` is a string enum too, but registers as a `DataType` over `string` because it is the component type of the `suppress` array property; `KeyName` and `NativeDispatchableKeyNames` are frozen `const` objects.
@@ -2010,8 +1966,6 @@ KeyName.PageDown; // "PageDown"
 > [!NOTE]
 > `KeyName` is not a UI5 DataType enum; it is a consumer convenience for type-safe comparisons in `keyPress` event handlers. Regular character keys fire their literal value (e.g. `"a"`, `"A"`, `"1"`) and are not covered by `KeyName`. Custom `{fkey:CustomAction}` keys fire their action name directly; use a string literal for those.
 
----
-
 ## Development
 
 ```bash
@@ -2024,16 +1978,12 @@ npm run typecheck         # Type check
 
 For the full device matrix (`phone-sm`, `phone-md`, `phone-lg`, `tablet`), FLP sandbox suite, visual-baseline updates, and README screenshot regeneration, see [docs/shared/TESTING.md](../../docs/shared/TESTING.md) and [docs/images/README.md](../../docs/images/README.md).
 
----
-
 ## Further Reading
 
 - [Architecture & Internals](../../docs/kiosk/ARCHITECTURE.md): control design, rendering, theming approach
 - [Responsive Layout Patterns](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md): breakpoints, per-tier customization, swapping layouts by size, and the [`sap.m.Popover` layout-switch workaround](../../docs/kiosk/RESPONSIVE-LAYOUT-PATTERNS.md#known-limitation-sapmpopover-layout-switch-close)
 - [CSS Sizing Reference](../../docs/shared/CSS-SIZING-REFERENCE.md): every custom property, its default, and the rationale behind it
 - [Testing Guide](../../docs/shared/TESTING.md): suites, visual baselines, and what CI runs
-
----
 
 ## Troubleshooting
 
@@ -2066,8 +2016,6 @@ For the full device matrix (`phone-sm`, `phone-md`, `phone-lg`, `tablet`), FLP s
 
 - On a single-line input `change` is commit-oriented: it fires on Enter, on close, and on a target switch, not per keystroke. Bind `liveChange` for per-keystroke updates
 
----
-
 ## When NOT to Use This Library
 
 | Scenario                             | Use Instead                                                                   |
@@ -2078,8 +2026,6 @@ For the full device matrix (`phone-sm`, `phone-md`, `phone-lg`, `tablet`), FLP s
 | Rich text editing                    | Dedicated rich text editor controls                                           |
 
 This library is designed for **kiosk terminals**, **industrial touchscreens**, and **point-of-sale** applications where the OS does not provide a virtual keyboard or where a controlled input experience is required. Mixed desktop/mobile use needs no configuration: `mobileKeyboard` already defaults to `"Auto"`. The Japanese and Korean layouts ship composition middleware for kana voicing marks and Hangul syllable assembly, so those scripts are typable, but there is no candidate window and no kanji conversion.
-
----
 
 ## License
 

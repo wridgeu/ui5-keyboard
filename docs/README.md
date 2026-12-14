@@ -2,10 +2,10 @@
 
 Single entry point for all architecture, reference, and design documentation across the `ui5-keyboard` monorepo. For installation and day-to-day API usage, start with the package READMEs:
 
-- [`ui5-lib-hotkeys`](../packages/hotkeys/README.md) — declarative keyboard shortcuts for SAPUI5/OpenUI5
-- [`ui5-lib-kiosk-keyboard`](../packages/kiosk-keyboard/README.md) — on-screen virtual keyboard UI5 control
-- [`kiosk-keyboard-webc`](../packages/kiosk-keyboard-webc/README.md) — framework-agnostic Web Component virtual keyboard
-- [`demo-hotkeys-app`](../packages/demo-app/README.md) — demo application covering all three libraries
+- [`ui5-lib-hotkeys`](../packages/hotkeys/README.md): declarative keyboard shortcuts for SAPUI5/OpenUI5
+- [`ui5-lib-kiosk-keyboard`](../packages/kiosk-keyboard/README.md): on-screen virtual keyboard UI5 control
+- [`kiosk-keyboard-webc`](../packages/kiosk-keyboard-webc/README.md): framework-agnostic Web Component virtual keyboard
+- [`demo-hotkeys-app`](../packages/demo-app/README.md): demo application covering all three libraries
 
 ## Shared Reference
 
@@ -48,8 +48,8 @@ Single entry point for all architecture, reference, and design documentation acr
 
 ## Proposals & Specs
 
-- **[Proposals](./proposals/README.md)** — forward-looking design notes (cross-cutting and package-specific).
-- **[Specs](./specs/README.md)** — dated design specifications and adversarial-validation records (`YYYY-MM-DD-<topic>.md`).
+- **[Proposals](./proposals/README.md)**: forward-looking design notes (cross-cutting and package-specific).
+- **[Specs](./specs/README.md)**: dated design specifications and adversarial-validation records (`YYYY-MM-DD-<topic>.md`).
 
 ### Proposal Status Convention
 
