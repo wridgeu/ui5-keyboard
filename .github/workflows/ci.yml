@@ -257,8 +257,8 @@ jobs:
         if: matrix.package == 'kiosk-keyboard'
         run: npm run build:kiosk-webc && npm run test:kiosk:e2e:flp
 
-  # `npm run build:all`, a dry-run pack of each published package, and the
-  # standalone web component demo page build. This is the only job that builds
+  # `npm run build:all`, real tarball pack + isolated TS/UI5 consumer smoke checks,
+  # and the standalone web component demo page build. This is the only job that builds
   # anything: the suites above run against src, so a break in the UI5 / vite /
   # theme build, or a file dropping out of a package's published surface, is
   # invisible to them. Kept a separate job because it needs no browser at all.

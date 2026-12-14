@@ -4,21 +4,6 @@ Reference for UI5 keyboard events, touch event simulation, pseudo events, and ho
 
 > **Research date:** February 2026, based on OpenUI5 1.144.0 source code and official documentation.
 
-## Table of Contents
-
-1. [Event Architecture Overview](#1-event-architecture-overview)
-2. [ControlEvents: UIArea Auto-Delegation](#2-controlevents-uiarea-auto-delegation)
-3. [PseudoEvents: Semantic Keyboard Events](#3-pseudoevents-semantic-keyboard-events)
-4. [EventSimulation: saptouchstart / saptouchend](#4-eventsimulation-saptouchstart--saptouchend)
-5. [F6 Fast Navigation](#5-f6-fast-navigation)
-6. [CommandExecution: UI5's Built-in Shortcut System](#6-commandexecution-ui5s-built-in-shortcut-system)
-7. [UI5 Reserved / Disallowed Shortcuts](#7-ui5-reserved--disallowed-shortcuts)
-8. [SAP Fiori Elements Standard Shortcuts](#8-sap-fiori-elements-standard-shortcuts)
-9. [Focus Handling](#9-focus-handling)
-10. [ItemNavigation Delegate](#10-itemnavigation-delegate)
-11. [Hybrid Device Handling (Mouse + Touch)](#11-hybrid-device-handling-mouse--touch)
-12. [Implications for Our Libraries](#12-implications-for-our-libraries)
-
 ## 1. Event Architecture Overview
 
 UI5 layers its event system on top of browser events: native DOM events (layer 1) feed UIArea-auto-delegated **ControlEvents** (layer 2, ~26 browser events), which are classified into semantic **PseudoEvents** (layer 3, `sapenter`, `sapnext`, etc.), with **simulated touch events** (layer 4, `saptouchstart`/`saptouchend`) and manifest-declared **CommandExecution** shortcuts (layer 5) on top.

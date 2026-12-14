@@ -20,20 +20,25 @@
     "url": "git+https://github.com/wridgeu/ui5-keyboard.git",
     "directory": "packages/kiosk-keyboard"
   },
-  "files": [
-    "dist/**/*",
-    "src/**/*",
-    "ui5.yaml",
-    "README.md"
-  ],
   "type": "module",
   "main": "dist/resources/ui5/kiosk/library.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/resources/ui5/kiosk/library.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "clean": "rimraf dist",
+    "clean": "rimraf dist .ui5",
     "generate": "ts-interface-generator --jsdoc verbose",
     "prebuild": "npm run generate",
-    "build": "ui5 build --clean-dest --create-build-manifest",
-    "prepublishOnly": "npm run build",
+    "build": "ui5 build --clean-dest --create-build-manifest && node ../../tools/stage-dist-package.mjs",
+    "prepublishOnly": "node -e \"console.error('Publish ./packages/kiosk-keyboard/dist instead of packages/kiosk-keyboard directly.'); process.exit(1);\"",
     "start": "npm run start:qunit",
     "start:qunit": "ui5 serve --port 8082 -o \"test-resources/sap/ui/qunit/testrunner.html?testpage=%2Ftest-resources%2Fui5%2Fkiosk%2Fqunit%2Ftestsuite.qunit.html&autostart=true\"",
     "start:visual": "ui5 serve --port 8082 -o test-resources/ui5/kiosk/e2e/visual/index.html",
