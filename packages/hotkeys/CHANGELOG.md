@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.4...ui5-lib-hotkeys-v0.3.0) (2026-12-14)
+
+
+### ⚠ BREAKING CHANGES
+
+* ui5-lib-hotkeys and ui5-lib-kiosk-keyboard now publish their staged dist/ output as the npm package root. Deep static paths moved from dist/resources/ui5/<namespace> to resources/ui5/<namespace>, and ui5.yaml is no longer shipped in the published npm tarballs.
+
+### Features
+
+* publish native UI5 dist roots, emit declarations, and clean docs ([#376](https://github.com/wridgeu/ui5-keyboard/issues/376)) ([7c7073d](https://github.com/wridgeu/ui5-keyboard/commit/7c7073d9a68a6672671d5934a66d36e5cf305978))
+
 ## [0.2.4](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.3...ui5-lib-hotkeys-v0.2.4) (2026-12-01)
 
 
