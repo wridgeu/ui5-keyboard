@@ -7,7 +7,7 @@
 // verifies archive contents and LICENSE parity, installs the UI5 library tarballs
 // into an isolated consumer (no workspace links or source path aliases), verifies
 // declaration maps, compiles strict TypeScript consumers under both Bundler and
-// NodeNext (TS 6 + TS 7), and runs a pure-JS UI5 CLI consumer (`ui5 ls --flat`
+// NodeNext, and runs a pure-JS UI5 CLI consumer (`ui5 ls --flat`
 // and `ui5 build --include-dependency ...`) with no transpiler configured.
 import { execFileSync } from "node:child_process";
 import {
@@ -316,7 +316,7 @@ try {
     process.stdout.write(`Verified ${mapCount} declaration maps for installed ${pkgName}.\n`);
   }
 
-  // Strict TypeScript consumer compilation (TS 6 + TS 7, Bundler + NodeNext, skipLibCheck: false).
+  // Strict TypeScript consumer compilation (Bundler + NodeNext, skipLibCheck: false).
   const consumerTs = [
     'import HotkeyManager from "ui5/hotkeys/HotkeyManager";',
     'import { ConflictBehavior, Platform } from "ui5/hotkeys/library";',
@@ -358,26 +358,18 @@ try {
   const repoNodeModules = path.join(repoRoot, "node_modules");
   const consumerNodeModules = path.join(consumerDir, "node_modules");
 
-  const tscBinaries = [
-    { label: "TS 7 (@typescript/native)", bin: resolveInstalledBin("@typescript/native", "tsc") },
-    { label: "TS 6 (@typescript/typescript6)", bin: resolveInstalledBin("typescript", "tsc6") },
-  ];
+  const tsc = resolveInstalledBin("typescript", "tsc");
 
-  const resolutions = [
-    { name: "Bundler", module: "ESNext", moduleResolution: "Bundler" },
-    { name: "NodeNext", module: "NodeNext", moduleResolution: "NodeNext" },
-  ];
-
-  for (const res of resolutions) {
-    const tsconfigPath = path.join(consumerDir, `tsconfig.${res.name.toLowerCase()}.json`);
+  for (const moduleResolution of ["Bundler", "NodeNext"]) {
+    const tsconfigPath = path.join(consumerDir, `tsconfig.${moduleResolution.toLowerCase()}.json`);
     writeFileSync(
       tsconfigPath,
       JSON.stringify(
         {
           compilerOptions: {
             target: "ES2022",
-            module: res.module,
-            moduleResolution: res.moduleResolution,
+            module: moduleResolution === "Bundler" ? "ESNext" : "NodeNext",
+            moduleResolution,
             strict: true,
             noEmit: true,
             skipLibCheck: false,
@@ -391,10 +383,8 @@ try {
       ),
     );
 
-    for (const compiler of tscBinaries) {
-      execFileSync(process.execPath, [compiler.bin, "-p", tsconfigPath], { cwd: consumerDir, stdio: "inherit" });
-      process.stdout.write(`Verified strict consumer types (${compiler.label}, ${res.name}).\n`);
-    }
+    execFileSync(process.execPath, [tsc, "-p", tsconfigPath], { cwd: consumerDir, stdio: "inherit" });
+    process.stdout.write(`Verified strict consumer types (${moduleResolution}).\n`);
   }
 
   // Pure-JS UI5 CLI consumer check (no ui5-tooling-transpile configured).

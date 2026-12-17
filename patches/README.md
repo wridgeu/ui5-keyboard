@@ -6,6 +6,8 @@ Local patches applied via [patch-package](https://github.com/ds300/patch-package
 
 Fixes five bugs in the Custom Elements Manifest (CEM) generation tooling.
 
+**TypeScript compatibility.** The npm override matches the tools’ `typescript@^5.6.2` peer and leaves the analyzer’s own dependency intact. The CEM hook resolves legacy TypeScript imports under `lib/cem/patch/` from `@custom-elements-manifest/analyzer`. Remove both when the tools support TypeScript 7 and verify with `npm run build:kiosk-webc`.
+
 **Pinned at 2.28.1:**
 
 The patch applies cleanly to the pristine `2.28.1` package as published on npm (patch-package warns when the filename version does not match the installed version, so a clean `npm install` confirms it); none of the five bugs were fixed upstream across the `2.20.0` → `2.28.1` bumps. The patch filename tracks the pinned version.

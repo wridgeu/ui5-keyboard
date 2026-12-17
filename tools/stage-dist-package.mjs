@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import ts from "typescript";
+import * as ts from "typescript/sync";
 
 const METADATA_FIELDS = [
   "name",
@@ -153,7 +153,7 @@ export function buildIndexDts(config, modules, genDtsRelPaths) {
  *
  * @param {string} sourceDir
  * @param {string} targetDir
- * @returns {string[]} Sorted absolute paths of copied files
+ * @returns {string[]} Absolute paths of copied files
  */
 function copyTypeScriptSources(sourceDir, targetDir) {
   /** @type {string[]} */
@@ -169,26 +169,7 @@ function copyTypeScriptSources(sourceDir, targetDir) {
       copied.push(destPath);
     }
   }
-  return copied.toSorted();
-}
-
-/**
- * Format TypeScript diagnostics into a concise human-readable error message.
- *
- * @param {readonly ts.Diagnostic[]} diagnostics
- * @returns {string}
- */
-function formatDiagnostics(diagnostics) {
-  return diagnostics
-    .map((diagnostic) => {
-      const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-      if (!diagnostic.file || diagnostic.start === undefined) {
-        return message;
-      }
-      const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
-      return `${diagnostic.file.fileName}(${line + 1},${character + 1}): TS${diagnostic.code}: ${message}`;
-    })
-    .join("\n");
+  return copied;
 }
 
 /**
@@ -210,7 +191,7 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
   mkdirSync(distResourcesDir, { recursive: true });
 
   const repoNodeModules = path.resolve(import.meta.dirname, "..", "node_modules");
-  /** @type {ts.CompilerOptions} */
+  /** @type {ts.RawCompilerOptions} */
   const compilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ES2022,
@@ -225,6 +206,7 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
     declaration: true,
     declarationMap: true,
     emitDeclarationOnly: true,
+    noEmitOnError: true,
     rootDir: distSrcDir,
     outDir: distResourcesDir,
     paths: {
@@ -234,44 +216,39 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
     typeRoots: [path.join(repoNodeModules, "@types"), repoNodeModules],
   };
 
-  const program = ts.createProgram(rootFiles, compilerOptions);
-  const emitResult = program.emit();
-  const diagnostics = [...ts.getPreEmitDiagnostics(program), ...emitResult.diagnostics];
-  if (diagnostics.length > 0 || emitResult.emitSkipped) {
-    throw new Error(`TypeScript declaration emit failed:\n${formatDiagnostics(diagnostics)}`);
+  const files = rootFiles
+    .map((file) => ({ file, relative: path.relative(distSrcDir, file).split(path.sep).join("/") }))
+    .toSorted((a, b) => a.relative.localeCompare(b.relative, "en"));
+
+  using api = new ts.API();
+  using program = api.createProgram(
+    files.map(({ file }) => file),
+    compilerOptions,
+  );
+  const { diagnostics, emitSkipped } = program.emit();
+  if (emitSkipped || diagnostics.length) {
+    throw new Error(`TypeScript declaration emit failed:\n${ts.formatDiagnostics(diagnostics, program)}`);
   }
 
-  const sortedFiles = rootFiles.toSorted((a, b) => {
-    const relA = path.relative(distSrcDir, a).split(path.sep).join("/");
-    const relB = path.relative(distSrcDir, b).split(path.sep).join("/");
-    return relA.localeCompare(relB, "en");
-  });
-
+  const checker = program.getProject().checker;
   /** @type {string[]} */
   const genDtsRelPaths = [];
-  for (const file of sortedFiles) {
-    const relPosix = path.relative(distSrcDir, file).split(path.sep).join("/");
-    if (relPosix.endsWith(".gen.d.ts")) {
-      const destPath = path.join(distResourcesDir, ...relPosix.split("/"));
-      mkdirSync(path.dirname(destPath), { recursive: true });
-      copyFileSync(file, destPath);
-      genDtsRelPaths.push(relPosix);
-    }
-  }
-
-  const checker = program.getTypeChecker();
   /** @type {PublicModuleExportInfo[]} */
   const publicModules = [];
 
-  for (const file of sortedFiles) {
-    const relPosix = path.relative(distSrcDir, file).split(path.sep).join("/");
-    if (relPosix.startsWith("internal/") || relPosix.endsWith(".d.ts")) {
+  for (const { file, relative } of files) {
+    if (relative.endsWith(".gen.d.ts")) {
+      const destPath = path.join(distResourcesDir, relative);
+      mkdirSync(path.dirname(destPath), { recursive: true });
+      copyFileSync(file, destPath);
+      genDtsRelPaths.push(relative);
+    }
+    if (relative.startsWith("internal/") || relative.endsWith(".d.ts")) {
       continue;
     }
-    const moduleName = relPosix.replace(/\.ts$/, "");
-    const dtsPath = path.join(distResourcesDir, ...`${moduleName}.d.ts`.split("/"));
-    const mapPath = path.join(distResourcesDir, ...`${moduleName}.d.ts.map`.split("/"));
-    if (!existsSync(dtsPath) || !existsSync(mapPath)) {
+    const moduleName = relative.replace(/\.ts$/, "");
+    const dtsPath = path.join(distResourcesDir, `${moduleName}.d.ts`);
+    if (!existsSync(dtsPath) || !existsSync(`${dtsPath}.map`)) {
       throw new Error(`Missing expected declaration or map for public module "${moduleName}"`);
     }
 
@@ -281,10 +258,10 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
     }
     const moduleSymbol = checker.getSymbolAtLocation(sourceFile);
     if (!moduleSymbol) {
-      throw new Error(`Expected an external module in "${relPosix}"`);
+      throw new Error(`Expected an external module in "${relative}"`);
     }
     const exports = checker.getExportsOfModule(moduleSymbol);
-    const hasDefaultExport = exports.some((symbol) => symbol.getName() === "default");
+    const hasDefaultExport = exports.some((symbol) => symbol.name === "default");
     publicModules.push({ name: moduleName, hasDefaultExport });
   }
 
