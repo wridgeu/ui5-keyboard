@@ -106,7 +106,9 @@ End-to-end packaging smoke check for all three publishable packages (`ui5-lib-ho
 
 - `npm run test:packages:smoke` runs `npm run clean && npm run build:all` first so every library and the demo app are rebuilt from a clean tree.
 - Packs real tarballs (`npm pack --ignore-scripts --json`) from `packages/hotkeys/dist`, `packages/kiosk-keyboard/dist`, and `packages/kiosk-keyboard-webc` into an isolated temp directory outside the workspace, checks `LICENSE` parity against the repo root, and verifies required and forbidden archive entries.
-- Installs the two UI5 library tarballs into an isolated consumer directory (no workspace links or source path aliases), verifies staged `package.json` hygiene and all `.d.ts.map` source targets, compiles strict TypeScript consumers (`skipLibCheck: false`) under both `Bundler` and `NodeNext` with the root TypeScript 7.1 compiler including `@ts-expect-error` negative checks, and runs a pure-JS UI5 CLI consumer (`ui5 ls --flat` and `ui5 build --include-dependency ui5.hotkeys --include-dependency ui5.kiosk`) with no transpiler configured.
+- Installs both UI5 libraries from tarballs outside the workspace and checks the staged manifests and declaration map sources.
+- Runs the root `tsc` with `Bundler` and `NodeNext` resolution, strict checking, `skipLibCheck: false`, and `@ts-expect-error` cases.
+- Verifies that a JavaScript consumer without a transpiler can discover and reuse both libraries with `ui5 ls --flat` and `ui5 build --include-dependency ui5.hotkeys --include-dependency ui5.kiosk`.
 
 Requires `npm_execpath` (set by npm for every script it runs), so run it via `npm run test:packages:smoke` rather than with `node` directly. Spawning `npm.cmd` directly throws EINVAL on Windows since Node 18.20 (CVE-2024-27980 hardening), so the script re-invokes `npm_execpath` with `process.execPath`.
 

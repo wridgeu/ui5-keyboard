@@ -109,10 +109,7 @@
   },
   "overrides": {
     "@ui5/webcomponents-tools": {
-      "typescript": "$typescript",
-      "@custom-elements-manifest/analyzer": {
-        "typescript": "~5.4.2"
-      }
+      "typescript@^5.6.2": "$typescript"
     }
   },
   "engines": {

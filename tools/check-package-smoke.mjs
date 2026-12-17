@@ -360,21 +360,16 @@ try {
 
   const tsc = resolveInstalledBin("typescript", "tsc");
 
-  const resolutions = [
-    { name: "Bundler", module: "ESNext", moduleResolution: "Bundler" },
-    { name: "NodeNext", module: "NodeNext", moduleResolution: "NodeNext" },
-  ];
-
-  for (const res of resolutions) {
-    const tsconfigPath = path.join(consumerDir, `tsconfig.${res.name.toLowerCase()}.json`);
+  for (const moduleResolution of ["Bundler", "NodeNext"]) {
+    const tsconfigPath = path.join(consumerDir, `tsconfig.${moduleResolution.toLowerCase()}.json`);
     writeFileSync(
       tsconfigPath,
       JSON.stringify(
         {
           compilerOptions: {
             target: "ES2022",
-            module: res.module,
-            moduleResolution: res.moduleResolution,
+            module: moduleResolution === "Bundler" ? "ESNext" : "NodeNext",
+            moduleResolution,
             strict: true,
             noEmit: true,
             skipLibCheck: false,
@@ -389,7 +384,7 @@ try {
     );
 
     execFileSync(process.execPath, [tsc, "-p", tsconfigPath], { cwd: consumerDir, stdio: "inherit" });
-    process.stdout.write(`Verified strict consumer types (${res.name}).\n`);
+    process.stdout.write(`Verified strict consumer types (${moduleResolution}).\n`);
   }
 
   // Pure-JS UI5 CLI consumer check (no ui5-tooling-transpile configured).
