@@ -96,7 +96,7 @@ Stages `dist/` inside `packages/hotkeys` and `packages/kiosk-keyboard` as a publ
 - Keeps `dist/.ui5/build-manifest.json` byte-for-byte identical to UI5 Tooling's output so installed consumers reuse the prebuilt library with no transpiler configured.
 - Writes a clean `dist/package.json` without `scripts`, `devDependencies`, or `"type": "module"`, adding `main`, `types`, `exports`, `imports` (`#types/*`), and `files`.
 - Copies `README.md`, `LICENSE`, `CHANGELOG.md`, and `src/**/*.ts` (for editor Go to Definition).
-- Emits `.d.ts` and `.d.ts.map` via TypeScript's compiler API, copies any `.gen.d.ts` augmentations alongside them, inspects exports via the TypeChecker, and writes the ambient `dist/index.d.ts`.
+- Emits `.d.ts` and `.d.ts.map` via `typescript/sync`, copies any `.gen.d.ts` augmentations alongside them, inspects exports via the TypeChecker, and writes the ambient `dist/index.d.ts`. Both libraries set `generateDts: false` because the UI5 transpiler’s built-in declaration step uses the legacy compiler API.
 
 Unit tests live in `stage-dist-package.test.mjs` and run under `npm run test:lint-plugins`.
 
@@ -106,7 +106,7 @@ End-to-end packaging smoke check for all three publishable packages (`ui5-lib-ho
 
 - `npm run test:packages:smoke` runs `npm run clean && npm run build:all` first so every library and the demo app are rebuilt from a clean tree.
 - Packs real tarballs (`npm pack --ignore-scripts --json`) from `packages/hotkeys/dist`, `packages/kiosk-keyboard/dist`, and `packages/kiosk-keyboard-webc` into an isolated temp directory outside the workspace, checks `LICENSE` parity against the repo root, and verifies required and forbidden archive entries.
-- Installs the two UI5 library tarballs into an isolated consumer directory (no workspace links or source path aliases), verifies staged `package.json` hygiene and all `.d.ts.map` source targets, compiles strict TypeScript consumers (`skipLibCheck: false`) under both `Bundler` and `NodeNext` with both TS 6 (`tsc6`) and TS 7 (`tsc`) including `@ts-expect-error` negative checks, and runs a pure-JS UI5 CLI consumer (`ui5 ls --flat` and `ui5 build --include-dependency ui5.hotkeys --include-dependency ui5.kiosk`) with no transpiler configured.
+- Installs the two UI5 library tarballs into an isolated consumer directory (no workspace links or source path aliases), verifies staged `package.json` hygiene and all `.d.ts.map` source targets, compiles strict TypeScript consumers (`skipLibCheck: false`) under both `Bundler` and `NodeNext` with the root TypeScript 7.1 compiler including `@ts-expect-error` negative checks, and runs a pure-JS UI5 CLI consumer (`ui5 ls --flat` and `ui5 build --include-dependency ui5.hotkeys --include-dependency ui5.kiosk`) with no transpiler configured.
 
 Requires `npm_execpath` (set by npm for every script it runs), so run it via `npm run test:packages:smoke` rather than with `node` directly. Spawning `npm.cmd` directly throws EINVAL on Windows since Node 18.20 (CVE-2024-27980 hardening), so the script re-invokes `npm_execpath` with `process.execPath`.
 

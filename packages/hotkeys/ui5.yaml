@@ -21,6 +21,8 @@ builder:
       afterTask: replaceVersion
       configuration:
         omitTSFromBuildResult: true
+        # stage-dist-package.mjs emits declarations with the TypeScript 7 API.
+        generateDts: false
         transformTypeScript:
           allowDeclareFields: true
 server:

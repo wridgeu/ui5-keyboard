@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, it } from "node:test";
-import { buildDistPackageJson, buildIndexDts } from "./stage-dist-package.mjs";
+import { buildDistPackageJson, buildIndexDts, emitDeclarations } from "./stage-dist-package.mjs";
 
 const HOTKEYS_CONFIG = {
   resourceSegments: ["resources", "ui5", "hotkeys"],
@@ -13,6 +16,19 @@ const KIOSK_CONFIG = {
 };
 
 describe("stage-dist-package", () => {
+  it("rejects semantic errors even when the compiler can emit declarations", (t) => {
+    const distDir = mkdtempSync(path.join(tmpdir(), "stage-dist-"));
+    t.after(() => rmSync(distDir, { recursive: true, force: true }));
+    mkdirSync(path.join(distDir, "src"));
+    const file = path.join(distDir, "src", "broken.ts");
+    writeFileSync(file, 'export const value: number = "wrong";');
+
+    assert.throws(
+      () => emitDeclarations({ distDir, rootFiles: [file], config: HOTKEYS_CONFIG }),
+      /broken\.ts\(1,\d+\).*TS2322/,
+    );
+  });
+
   it("buildDistPackageJson strips scripts, devDependencies, and type:module while setting native dist entry points", () => {
     const staged = buildDistPackageJson(
       {

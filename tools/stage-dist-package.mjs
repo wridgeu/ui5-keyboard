@@ -23,7 +23,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import ts from "typescript";
+import * as ts from "typescript/sync";
 
 const METADATA_FIELDS = [
   "name",
@@ -173,25 +173,6 @@ function copyTypeScriptSources(sourceDir, targetDir) {
 }
 
 /**
- * Format TypeScript diagnostics into a concise human-readable error message.
- *
- * @param {readonly ts.Diagnostic[]} diagnostics
- * @returns {string}
- */
-function formatDiagnostics(diagnostics) {
-  return diagnostics
-    .map((diagnostic) => {
-      const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-      if (!diagnostic.file || diagnostic.start === undefined) {
-        return message;
-      }
-      const { line, character } = diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start);
-      return `${diagnostic.file.fileName}(${line + 1},${character + 1}): TS${diagnostic.code}: ${message}`;
-    })
-    .join("\n");
-}
-
-/**
  * Emit `.d.ts` and `.d.ts.map` files from staged `dist/src/*.ts` using
  * TypeScript's compiler API and inspect public modules with the TypeChecker
  * to determine default exports.
@@ -210,7 +191,7 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
   mkdirSync(distResourcesDir, { recursive: true });
 
   const repoNodeModules = path.resolve(import.meta.dirname, "..", "node_modules");
-  /** @type {ts.CompilerOptions} */
+  /** @type {ts.RawCompilerOptions} */
   const compilerOptions = {
     target: ts.ScriptTarget.ES2022,
     module: ts.ModuleKind.ES2022,
@@ -234,11 +215,20 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
     typeRoots: [path.join(repoNodeModules, "@types"), repoNodeModules],
   };
 
-  const program = ts.createProgram(rootFiles, compilerOptions);
+  using api = new ts.API();
+  using program = api.createProgram(rootFiles, compilerOptions);
   const emitResult = program.emit();
-  const diagnostics = [...ts.getPreEmitDiagnostics(program), ...emitResult.diagnostics];
+  const diagnostics = ts.sortAndDeduplicateDiagnostics([
+    ...program.getProgramDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+    ...program.getSyntacticDiagnostics(),
+    ...program.getBindDiagnostics(),
+    ...program.getSemanticDiagnostics(),
+    ...program.getDeclarationDiagnostics(),
+    ...emitResult.diagnostics,
+  ]);
   if (diagnostics.length > 0 || emitResult.emitSkipped) {
-    throw new Error(`TypeScript declaration emit failed:\n${formatDiagnostics(diagnostics)}`);
+    throw new Error(`TypeScript declaration emit failed:\n${ts.formatDiagnostics(diagnostics, program)}`);
   }
 
   const sortedFiles = rootFiles.toSorted((a, b) => {
@@ -259,7 +249,7 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
     }
   }
 
-  const checker = program.getTypeChecker();
+  const checker = program.getProject().checker;
   /** @type {PublicModuleExportInfo[]} */
   const publicModules = [];
 
@@ -284,7 +274,7 @@ export function emitDeclarations({ distDir, rootFiles, config }) {
       throw new Error(`Expected an external module in "${relPosix}"`);
     }
     const exports = checker.getExportsOfModule(moduleSymbol);
-    const hasDefaultExport = exports.some((symbol) => symbol.getName() === "default");
+    const hasDefaultExport = exports.some((symbol) => symbol.name === "default");
     publicModules.push({ name: moduleName, hasDefaultExport });
   }
 
