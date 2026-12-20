@@ -1,4 +1,4 @@
-import { recordSkip, type SkipInfo } from "ui5/hotkeys/internal/skip-reason";
+import { recordSkip, type SkipInfo } from "ui5/hotkeys/internal/hotkey-matcher";
 import { UnhandledReason } from "ui5/hotkeys/library";
 import { makeRegistration } from "./test-helpers";
 

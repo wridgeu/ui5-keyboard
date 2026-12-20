@@ -1,7 +1,7 @@
 import Log from "sap/base/Log";
 import { Platform } from "../library";
 import { invokeCallback } from "./callbacks";
-import { isNonActionKeyEvent } from "./constants";
+import { hasNoModifiers, isNonActionKeyEvent } from "./constants";
 import { INTERNAL_TOKEN } from "./internal-token";
 import type HotkeyRecorder from "../HotkeyRecorder";
 import FocusFallbackTracker from "./FocusFallbackTracker";
@@ -10,13 +10,9 @@ import EventOwnership from "./event-ownership";
 import { isControlShortcut, isReservedShortcut } from "./native-keys";
 import { getEventTarget, isInputElement } from "./dom";
 import type { HotkeyManagerOptions, KeyboardDispatchGuard } from "../types";
-import type { SkipInfo } from "./skip-reason";
+import type { SkipInfo } from "./hotkey-matcher";
 
 const LOG_COMPONENT = "ui5.hotkeys.EventDispatcher";
-
-function isPlainEscape(event: KeyboardEvent): boolean {
-  return event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
-}
 
 /** Snapshot taken before control handlers can change the set of live shortcuts. */
 export interface PressSnapshot {
@@ -268,7 +264,7 @@ export default class EventDispatcher {
       this._press = null;
       return;
     }
-    if (this._recorder && isPlainEscape(event)) {
+    if (this._recorder && event.key === "Escape" && hasNoModifiers(event)) {
       // The dialog may consume Escape before window bubble. End the recording
       // here without cancelling the dialog's own close action.
       this.interrupt();

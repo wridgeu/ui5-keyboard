@@ -1,6 +1,5 @@
-import { findMatchInScope, type MatchContext } from "ui5/hotkeys/internal/dispatch-core";
+import { findMatchInScope, type MatchContext, type SkipInfo } from "ui5/hotkeys/internal/hotkey-matcher";
 import { GLOBAL_SCOPE, UnhandledReason } from "ui5/hotkeys/library";
-import type { SkipInfo } from "ui5/hotkeys/internal/skip-reason";
 import { makeRegistration } from "./test-helpers";
 
 function context(event: KeyboardEvent, options: Partial<MatchContext> = {}): MatchContext {

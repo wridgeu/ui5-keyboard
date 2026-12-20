@@ -30,31 +30,43 @@ export interface HotkeyRegistration {
 export type ResolvedTarget = Exclude<HotkeyOptions["target"], undefined>;
 
 /**
- * Hotkey options with all defaults resolved - no optional fields.
+ * Shared resolved options common to both chord and sequence registrations.
  * @internal
  */
-export interface ResolvedHotkeyOptions {
+export interface CommonResolvedOptions {
   enabled: boolean | (() => boolean);
   preventDefault: boolean;
   stopPropagation: boolean;
   ignoreInputs: boolean | "auto";
   scope: string;
   description: string;
-  ignoreRepeat: boolean;
   suppressInPopups: boolean;
+}
+
+/**
+ * Hotkey options with all defaults resolved - no optional fields.
+ * @internal
+ */
+export interface ResolvedHotkeyOptions extends CommonResolvedOptions {
+  ignoreRepeat: boolean;
   conflictBehavior: ConflictBehavior;
   target: ResolvedTarget;
 }
 
 /**
+ * Sequence options with all defaults resolved - no optional fields.
+ * @internal
+ */
+export interface ResolvedSequenceOptions extends CommonResolvedOptions {
+  timeout: number;
+  onPending: SequencePendingCallback | null;
+}
+
+/**
  * Internal representation of a fully resolved sequence registration.
- *
- * Extends a record over every {@link SequenceOptions} key, so a field added to
- * `HotkeyOptions` becomes a required member here and fails to compile until
- * the registration stores it.
  * @internal Use {@link HotkeyRegistrationInfo} (from `../types`) for public introspection.
  */
-export interface SequenceRegistration extends Record<keyof SequenceOptions, unknown> {
+export interface SequenceRegistration {
   id: string;
   /** Last change within the owning sequence manager. */
   revision: number;
@@ -66,15 +78,7 @@ export interface SequenceRegistration extends Record<keyof SequenceOptions, unkn
   sequence: string[];
   parsedSteps: ParsedHotkey[];
   callback: HotkeyCallback;
-  description: string;
-  timeout: number;
-  scope: string;
-  enabled: boolean | (() => boolean);
-  ignoreInputs: boolean | "auto";
-  preventDefault: boolean;
-  stopPropagation: boolean;
-  onPending: SequencePendingCallback | null;
-  suppressInPopups: boolean;
+  options: ResolvedSequenceOptions;
 }
 
 /**

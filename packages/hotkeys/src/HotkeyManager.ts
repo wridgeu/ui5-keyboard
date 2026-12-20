@@ -7,7 +7,6 @@ import HotkeyRecorder from "./HotkeyRecorder";
 import type { HotkeyRecorderOptions } from "./HotkeyRecorder";
 import EventDispatcher from "./internal/event-dispatcher";
 import type { PressSnapshot } from "./internal/event-dispatcher";
-import type { MatchContext } from "./internal/dispatch-core";
 import { invokeCallback } from "./internal/callbacks";
 import { INTERNAL_TOKEN } from "./internal/internal-token";
 import { createRegistrationHandle } from "./internal/registration-handle";
@@ -16,7 +15,7 @@ import { getEventTarget, isInputElement } from "./internal/dom";
 import { parseHotkey, formatParsed, parseSequenceSteps } from "./internal/parse";
 import RegistrationStore from "./internal/registration-store";
 import ConflictResolver from "./internal/conflict-resolver";
-import HotkeyMatcher from "./internal/hotkey-matcher";
+import HotkeyMatcher, { type MatchContext } from "./internal/hotkey-matcher";
 import { resolveRequiredScope, resolveScopeOrGlobal } from "./internal/scope";
 import { detectPlatform } from "./internal/platform";
 import { hasOpenPopup } from "./internal/runtime";
@@ -745,7 +744,8 @@ export default class HotkeyManager extends BaseObject {
   }
 
   private _invokeUnhandled(context: UnhandledContext): void {
-    invokeCallback(() => this._unhandledCallback?.(context), "Unhandled-key callback", LOG_COMPONENT);
+    const callback = this._unhandledCallback;
+    if (callback) invokeCallback(() => callback(context), "Unhandled-key callback", LOG_COMPONENT);
   }
 
   /** Returns whether the callback ran. */

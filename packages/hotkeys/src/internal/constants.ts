@@ -186,6 +186,11 @@ const KEY_ALIAS_LOOKUP: ReadonlyMap<string, string> = new Map([
   ...Object.entries(KEY_ALIASES).map(([alias, canonical]): [string, string] => [alias.toLowerCase(), canonical]),
 ]);
 
+/** True when no modifier key (`ctrl`, `alt`, `shift`, `meta`) is held on the event. */
+export function hasNoModifiers(event: KeyboardEvent): boolean {
+  return !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+}
+
 /** True for IME composition, unmodified dead keys, unidentified keys, and bare modifier presses. */
 export function isNonActionKeyEvent(event: KeyboardEvent): boolean {
   const { key } = event;

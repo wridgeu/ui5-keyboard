@@ -26,7 +26,7 @@ export function createRegistrationHandle(
 ): HotkeyRegistrationHandle {
   const { id, hotkey } = registration;
   const sequence = "sequence" in registration ? registration.sequence : null;
-  const { scope, description: initialDescription } = "options" in registration ? registration.options : registration;
+  const { scope, description: initialDescription } = registration.options;
   let description = initialDescription;
   let live: typeof actions | undefined = actions;
   const handle: HotkeyRegistrationHandle = {

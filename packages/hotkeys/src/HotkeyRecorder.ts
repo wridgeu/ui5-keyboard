@@ -1,4 +1,5 @@
 import { observeRejection } from "./internal/callbacks";
+import { hasNoModifiers } from "./internal/constants";
 import { INTERNAL_TOKEN } from "./internal/internal-token";
 import { keyboardEventToHotkey } from "./internal/parse";
 import type EventDispatcher from "./internal/event-dispatcher";
@@ -122,7 +123,7 @@ export default class HotkeyRecorder {
     if (!this.isRecording || this._dispatcher?.shouldIgnoreKey(event)) return false;
 
     const key = event.key;
-    const noModifiers = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+    const noModifiers = hasNoModifiers(event);
 
     // A dialog keeps its own close action.
     if (key === "Escape" && noModifiers) {

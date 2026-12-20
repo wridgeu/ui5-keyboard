@@ -1,13 +1,91 @@
 import Log from "sap/base/Log";
 import { GLOBAL_SCOPE, UnhandledReason } from "../library";
-import { findMatchInScope, type MatchContext } from "./dispatch-core";
+import type { HotkeyRegistrationInfo } from "../types";
 import { observeRejection } from "./callbacks";
+import { resolveIgnoreInputs } from "./dom";
 import { matchesKeyboardEvent } from "./match";
-import { recordSkip } from "./skip-reason";
+import { isChordEnabled, toRegistrationInfo } from "./registration-options";
 import type RegistrationStore from "./registration-store";
 import type { HotkeyRegistration } from "./types";
 
 const LOG_COMPONENT = "ui5.hotkeys.HotkeyManager";
+
+/** Most specific reason recorded for the unhandled callback. */
+export interface SkipInfo {
+  reason: UnhandledReason;
+  registration?: HotkeyRegistrationInfo;
+}
+
+export interface KeyContext {
+  event: KeyboardEvent;
+  activeScope: string;
+  isInput: boolean;
+  popupOpen: boolean;
+}
+
+export interface MatchContext extends KeyContext {
+  skipInfo: SkipInfo | null;
+  eligible(reg: HotkeyRegistration): boolean;
+}
+
+// Suspension skips matching entirely; RepeatIgnored is written directly on the winning match.
+const SKIP_PRIORITY: Readonly<Record<UnhandledReason, number>> = {
+  [UnhandledReason.NoMatch]: 0,
+  [UnhandledReason.TargetMismatch]: 1,
+  [UnhandledReason.RepeatIgnored]: 2,
+  [UnhandledReason.InputSuppressed]: 3,
+  [UnhandledReason.PopupSuppressed]: 4,
+  [UnhandledReason.Disabled]: 5,
+  [UnhandledReason.Suspended]: -1,
+};
+
+export function recordSkip(
+  skipInfo: SkipInfo | null | undefined,
+  reason: UnhandledReason,
+  registration: HotkeyRegistration,
+  enabled?: boolean,
+): void {
+  if (skipInfo && SKIP_PRIORITY[reason] > SKIP_PRIORITY[skipInfo.reason]) {
+    skipInfo.reason = reason;
+    skipInfo.registration = toRegistrationInfo(registration, enabled);
+  }
+}
+
+export function findMatchInScope(
+  registrations: Iterable<HotkeyRegistration>,
+  { event, isInput, popupOpen, skipInfo, eligible }: MatchContext,
+): HotkeyRegistration | null {
+  for (const registration of registrations) {
+    if (!eligible(registration)) continue;
+    const opts = registration.options;
+
+    if (!matchesKeyboardEvent(event, registration.parsedHotkey)) continue;
+
+    const enabled = isChordEnabled(registration);
+    // The predicate can remove or retarget this shortcut, or deactivate its component.
+    if (!eligible(registration)) continue;
+    if (!enabled) {
+      recordSkip(skipInfo, UnhandledReason.Disabled, registration, false);
+      continue;
+    }
+
+    if (isInput && resolveIgnoreInputs(opts.ignoreInputs, registration.parsedHotkey)) {
+      recordSkip(skipInfo, UnhandledReason.InputSuppressed, registration, true);
+      continue;
+    }
+
+    if (opts.suppressInPopups && popupOpen) {
+      recordSkip(skipInfo, UnhandledReason.PopupSuppressed, registration, true);
+      continue;
+    }
+
+    // A one-shot command still owns its repeats. Do not fall through to a
+    // second shortcut or release the browser default while the key is held.
+    return registration;
+  }
+
+  return null;
+}
 
 function scopesFor(activeScope: string): string[] {
   return activeScope === GLOBAL_SCOPE ? [GLOBAL_SCOPE] : [activeScope, GLOBAL_SCOPE];
@@ -54,7 +132,8 @@ export default class HotkeyMatcher {
       const callbackRegs = callbackByElement?.get(node);
       if (!staticRegs && !callbackRegs) continue;
 
-      const registrations = [...(staticRegs ?? []), ...(callbackRegs ?? [])];
+      const registrations =
+        staticRegs && callbackRegs ? [...staticRegs, ...callbackRegs] : (staticRegs ?? callbackRegs)!;
       const matched = findMatchInScope(registrations, context);
       if (matched) return matched;
     }
