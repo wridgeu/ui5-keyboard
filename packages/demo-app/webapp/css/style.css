@@ -1,3 +1,13 @@
+.demoHotkeysHost {
+  height: 100dvh;
+}
+
+/* Keep the standalone demo at the same desktop width as the launchpad. */
+.sap-desktop .demoHotkeysApp {
+  max-width: 1280px;
+  margin-inline: auto;
+}
+
 /* Popover demo: constrain the keyboard element directly so responsive
    height breakpoints detect the constraint. Popover intermediate divs
    are height: auto, so the keyboard needs an explicit height here.

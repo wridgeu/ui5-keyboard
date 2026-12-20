@@ -2,13 +2,14 @@
     controllerName="demo.hotkeys.controller.HotkeysSequences"
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m">
-    <Page titleAlignment="Center" title="Hotkeys Demo - Sequences" showNavButton="true" navButtonPress=".onNavBack" class="sapUiContentPadding">
+    <Page id="sequencePage" titleAlignment="Center" title="Hotkeys Demo - Sequences" showNavButton="true" navButtonPress=".onNavBack" class="sapUiContentPadding">
         <landmarkInfo>
             <PageAccessibleLandmarkInfo rootRole="None" headerRole="Banner" />
         </landmarkInfo>
         <content>
             <Panel headerText="Try Sequences" class="sapUiSmallMarginBottom">
                 <VBox class="sapUiSmallMargin">
+                    <CheckBox selected="true" text="Enable letter shortcuts" select=".onToggleShortcuts" />
                     <Text text="Press G then I to fire the first sequence." />
                     <Text text="Press G then S to fire the second sequence." />
                     <ObjectStatus text="{state>/sequenceStatus}" state="Warning" class="sapUiSmallMarginTop"
@@ -24,7 +25,7 @@
                     </HBox>
                     <HBox>
                         <Label text="Last Action:" class="sapUiSmallMarginEnd" />
-                        <ObjectStatus text="{state>/lastAction}" state="Information" />
+                        <ObjectStatus id="sequenceAction" text="{state>/lastAction}" state="Information" />
                     </HBox>
                 </VBox>
             </Panel>

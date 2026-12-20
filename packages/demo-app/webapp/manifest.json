@@ -290,6 +290,9 @@
       }
     },
     "models": {
+      "layouts": {
+        "type": "sap.ui.model.json.JSONModel"
+      },
       "state": {
         "type": "sap.ui.model.json.JSONModel",
         "uri": "model/fixtures/state.json"

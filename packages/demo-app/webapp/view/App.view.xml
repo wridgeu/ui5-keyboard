@@ -1,10 +1,9 @@
 <mvc:View
     xmlns:mvc="sap.ui.core.mvc"
     xmlns="sap.m"
-    displayBlock="true">
-    <Shell class="demoHotkeysApp">
-        <App id="appControl" initialPage="bootPage">
-            <Page id="bootPage" showHeader="false" />
-        </App>
-    </Shell>
+    displayBlock="true"
+    height="100%">
+    <NavContainer id="appControl" initialPage="bootPage" class="demoHotkeysApp">
+        <Page id="bootPage" showHeader="false" />
+    </NavContainer>
 </mvc:View>
