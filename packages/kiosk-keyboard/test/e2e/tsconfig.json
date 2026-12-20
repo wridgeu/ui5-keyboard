@@ -7,6 +7,10 @@
     "sourceMap": false,
     "noEmit": true,
     "noUncheckedIndexedAccess": false,
+    "paths": {
+      "ui5/hotkeys/*": ["../../../hotkeys/src/*"],
+      "ui5/kiosk/*": ["../../src/*"]
+    },
     "types": ["node", "@openui5/types"]
   },
   "include": [
