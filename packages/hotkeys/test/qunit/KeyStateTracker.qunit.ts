@@ -95,7 +95,7 @@ QUnit.test("A trusted key event releases held modifiers its flags report as up",
   fireKey("Meta", { metaKey: true, code: "MetaLeft" });
 
   // AltGraph still reports down: the right Alt stays held.
-  tracker.processKeyDown(trustedKeyEvent("a", { code: "KeyA", ctrlKey: true, shiftKey: true, altGraph: true }));
+  tracker.processKeyDown(trustedKeyEvent("a", { code: "KeyA", ctrlKey: true, shiftKey: true, modifierAltGraph: true }));
   assert.ok(tracker.isCodeHeld("AltRight"), "AltRight kept while AltGraph is down");
   assert.notOk(tracker.isCodeHeld("MetaLeft"), "MetaLeft released: metaKey is false");
 
@@ -305,4 +305,73 @@ QUnit.test("Direct instantiation throws without INTERNAL_TOKEN", (assert) => {
     /cannot be instantiated directly/i,
     "Direct construction is blocked",
   );
+});
+
+QUnit.test("a duplicate release cannot drop the other physical modifier", (assert) => {
+  const tracker = createHotkeyManager().getKeyStateTracker();
+  const changes: string[][] = [];
+  tracker.setChangeCallback((keys) => changes.push([...keys]));
+  fireKey("Shift", { code: "ShiftLeft", shiftKey: true });
+  fireKey("Shift", { code: "ShiftRight", shiftKey: true });
+  fireKeyUp("Shift", { code: "ShiftLeft", shiftKey: true });
+  fireKeyUp("Shift", { code: "ShiftLeft", shiftKey: true });
+  assert.ok(tracker.isKeyHeld("Shift"), "Right Shift is still down");
+  fireKeyUp("Shift", { code: "ShiftRight" });
+  assert.deepEqual(changes, [["Shift"], []]);
+});
+
+QUnit.test("a repeat can change the character on one code without leaving a stale key", (assert) => {
+  const tracker = createHotkeyManager().getKeyStateTracker();
+  const changes: string[][] = [];
+  tracker.setChangeCallback((keys) => changes.push([...keys]));
+  fireKey("!", { code: "Digit1", shiftKey: true });
+  fireKey("1", { code: "Digit1", repeat: true });
+  fireKey("1", { code: "Numpad1" });
+  fireKeyUp("1", { code: "Digit1" });
+  assert.deepEqual(tracker.getHeldKeys(), ["1"]);
+  fireKeyUp("1", { code: "Numpad1" });
+  assert.deepEqual(changes, [["!"], ["1"], []]);
+});
+
+QUnit.test("a key without a physical code can change case before release", (assert) => {
+  const tracker = createHotkeyManager().getKeyStateTracker();
+  for (const [pressed, released] of [
+    ["a", "A"],
+    ["A", "a"],
+  ] as const) {
+    fireKey(pressed);
+    fireKey(pressed, { repeat: true });
+    assert.ok(tracker.isKeyHeld(pressed));
+    fireKeyUp(released);
+    assert.deepEqual(tracker.getHeldKeys(), []);
+  }
+});
+
+QUnit.test("blur clears the old code mapping and reports the reset only once", (assert) => {
+  const tracker = createHotkeyManager().getKeyStateTracker();
+  const changes: string[][] = [];
+  tracker.setChangeCallback((keys) => changes.push([...keys]));
+  fireKey("a", { code: "KeyA" });
+  fireBlur();
+  fireBlur();
+  fireKey("a", { code: "KeyA" });
+  assert.deepEqual(changes, [["a"], [], ["a"]]);
+});
+
+QUnit.test("on macOS releasing Shift or Alt preserves held non-modifier keys while Meta clears them", (assert) => {
+  const tracker = createHotkeyManager(Platform.Mac).getKeyStateTracker();
+  fireKey("Shift", { shiftKey: true, code: "ShiftLeft" });
+  fireKey("A", { shiftKey: true, code: "KeyA" });
+  fireKeyUp("Shift", { code: "ShiftLeft" });
+  assert.deepEqual(tracker.getHeldKeys(), ["A"], "releasing Shift keeps still-held letter");
+
+  fireKeyUp("A", { code: "KeyA" });
+  fireKey("Alt", { altKey: true, code: "AltLeft" });
+  fireKey("a", { altKey: true, code: "KeyA" });
+  fireKeyUp("Alt", { code: "AltLeft" });
+  assert.deepEqual(tracker.getHeldKeys(), ["a"], "releasing Alt keeps still-held letter");
+
+  fireKey("Meta", { metaKey: true, code: "MetaLeft" });
+  fireKeyUp("Meta", { code: "MetaLeft" });
+  assert.deepEqual(tracker.getHeldKeys(), [], "releasing Meta clears stuck non-modifier keys");
 });

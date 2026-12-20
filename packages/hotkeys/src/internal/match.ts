@@ -21,20 +21,16 @@ export function getCandidateKeys(event: KeyboardEvent): string[] {
   const primary = normalizeKeyName(event.key);
   keys.push(primary);
 
-  // Letter from event.code, only if no letter was typed.
-  if (event.code?.startsWith("Key") && !/^[A-Za-z]$/.test(primary)) {
-    const codeLetter = event.code.slice(3);
-    if (/^[A-Za-z]$/.test(codeLetter)) {
-      keys.push(codeLetter.toUpperCase());
-    }
+  // Letter from event.code, only if no ASCII letter was typed.
+  const keyCodeMatch = event.code && !/^[A-Za-z]$/.test(primary) ? /^Key([A-Z])$/.exec(event.code) : null;
+  if (keyCodeMatch) {
+    keys.push(keyCodeMatch[1]!);
   }
 
   // Digit from event.code, only while Shift/Alt rewrites the character (see JSDoc).
-  if ((event.shiftKey || event.altKey) && event.code?.startsWith("Digit")) {
-    const codeDigit = event.code.slice(5);
-    if (/^[0-9]$/.test(codeDigit) && codeDigit !== primary) {
-      keys.push(codeDigit);
-    }
+  const digitCodeMatch = (event.shiftKey || event.altKey) && event.code ? /^Digit([0-9])$/.exec(event.code) : null;
+  if (digitCodeMatch && digitCodeMatch[1] !== primary) {
+    keys.push(digitCodeMatch[1]!);
   }
 
   return keys;
@@ -65,7 +61,13 @@ export function matchesKeyboardEvent(event: KeyboardEvent, parsed: ParsedHotkey)
   const candidates = getCandidateKeys(event);
 
   if (hotkeyKey.length === 1) {
-    return candidates.some((k) => k.length === 1 && k.toUpperCase() === hotkeyKey.toUpperCase());
+    const upperHotkey = hotkeyKey.toUpperCase();
+    return candidates.some((k) => {
+      if (k.length !== 1) return false;
+      if (k === hotkeyKey) return true;
+      const upperCandidate = k.toUpperCase();
+      return upperCandidate.length === 1 && upperHotkey.length === 1 && upperCandidate === upperHotkey;
+    });
   }
 
   return candidates[0] === hotkeyKey;

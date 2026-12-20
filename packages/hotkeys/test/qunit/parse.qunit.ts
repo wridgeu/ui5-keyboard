@@ -192,3 +192,13 @@ QUnit.test("Modifier aliases parse case-insensitively including lowercase contro
   assert.strictEqual(normalizeHotkey("CTRL+SHIFT+S", Platform.Windows), "Control+Shift+S");
   assert.strictEqual(normalizeHotkey("MOD+S", Platform.Mac), "Meta+S");
 });
+
+QUnit.test(
+  "Rejects spaced double-plus (Ctrl+ +) and ignores IME/Dead/Process events in keyboardEventToHotkey",
+  (assert) => {
+    assert.throws(() => parseHotkey("Ctrl+ +", Platform.Windows), /malformed "\+" separators/);
+    assert.strictEqual(keyboardEventToHotkey(new KeyboardEvent("keydown", { key: "Process" })), null);
+    assert.strictEqual(keyboardEventToHotkey(new KeyboardEvent("keydown", { key: "Dead" })), null);
+    assert.strictEqual(keyboardEventToHotkey(new KeyboardEvent("keydown", { key: "a", isComposing: true })), null);
+  },
+);

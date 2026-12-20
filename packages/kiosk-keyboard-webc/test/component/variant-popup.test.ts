@@ -271,11 +271,10 @@ describe("kiosk-keyboard - accent-variant popup", () => {
         bubbles: true,
       }),
     );
-    await renderFinished();
     expect(input.value, "drag-release committed the variant").to.equal("à");
 
-    // The browser then synthesizes a trailing touchend at the lift point, which
-    // now resolves to a key (the option is gone). It must be swallowed, not
+    // The browser then synthesizes a trailing touchend in the same release sequence,
+    // which now resolves to a key (the option is gone). It must be swallowed, not
     // clicked, or the key's own character is inserted a second time.
     const bKey = requireKey(kb, "b");
     const b = bKey.getBoundingClientRect();
@@ -288,6 +287,7 @@ describe("kiosk-keyboard - accent-variant popup", () => {
     bKey.dispatchEvent(
       new TouchEvent("touchend", { changedTouches: [touch], bubbles: true, composed: true, cancelable: true }),
     );
+    await renderFinished();
 
     expect(input.value, "no second char from the key beneath").to.equal("à");
   });
@@ -594,6 +594,7 @@ describe("kiosk-keyboard - accent-variant popup", () => {
     input.focus();
     input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     await waitUntil(() => kb.open, "the keyboard opens on focus");
+    await renderFinished();
 
     rightClick(requireKey(kb, "a"));
     await waitUntil(() => popoverEl(kb)?.open === true, "the popup opens");
@@ -1192,9 +1193,8 @@ describe("kiosk-keyboard - accent-variant popup", () => {
     await renderFinished();
 
     expect(input.value, "Escape committed nothing").to.equal("");
-    expect(announcedText().trim(), "a real dismissal is still announced").to.equal(
-      getText("ARIA_VARIANTS_CLOSED", "Variants closed"),
-    );
+    const closedText = getText("ARIA_VARIANTS_CLOSED", "Variants closed");
+    await waitUntil(() => announcedText().trim() === closedText, "a real dismissal is still announced");
   });
 
   // Language of parts (WCAG 2.2 SC 3.1.2). The popup is a sibling of the keyboard

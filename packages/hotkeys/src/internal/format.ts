@@ -5,7 +5,7 @@ import { detectPlatform } from "./platform";
 
 function formatStep(step: string, platform: Platform): string {
   const parsed = parseHotkey(step, platform);
-  const keyDisplay = KEY_DISPLAY_SYMBOLS[parsed.key] ?? parsed.key;
+  const keyDisplay = Object.hasOwn(KEY_DISPLAY_SYMBOLS, parsed.key) ? KEY_DISPLAY_SYMBOLS[parsed.key] : parsed.key;
 
   if (platform === Platform.Mac) {
     const modSymbols = parsed.modifiers.map((m) => MAC_MODIFIER_SYMBOLS[m]);

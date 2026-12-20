@@ -1,13 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
-
-// Demo-app route checks that need a real layout or real key events. They run
-// under playwright.flp.config.ts, the harness that serves the demo app, and
-// reach each route by its hash inside the FLP sandbox.
-
-const appRoute = (route: string) => `/test/flp.html#DemoApp-display&/${route}`;
-
-// The shell owns the id prefix up to "---"; the router target id and the view-local id are the app's.
-const byAppId = (page: Page, viewId: string, localId: string) => page.locator(`[id$="---${viewId}--${localId}"]`);
+import { test, expect } from "@playwright/test";
+import { appControl, appRoute } from "./flp-helpers.js";
 
 test.describe("docked routes at phone size", () => {
   test.use({ viewport: { width: 375, height: 667 } });
@@ -15,10 +7,10 @@ test.describe("docked routes at phone size", () => {
   for (const [route, viewId, inputId] of [
     ["kiosk/web-component-tooling", "kioskWebComponentTooling", "toolingEmailInput"],
     ["kiosk/form-workflow", "kioskFormWorkflow", "notesInput"],
-  ]) {
+  ] as const) {
     test(`${route}: the last input scrolls clear of the open keyboard`, async ({ page }) => {
       await page.goto(appRoute(route));
-      const input = byAppId(page, viewId!, `${inputId}-inner`);
+      const input = appControl(page, `${viewId}--${inputId}-inner`);
       await input.click({ timeout: 30_000 });
 
       const rects = await input.evaluate(async (el) => {
@@ -66,16 +58,23 @@ test("hotkeys/sequences: the hint names every continuation and clears with the s
 
 test("hotkeys/target-bubbling: Escape fires the innermost target around focus", async ({ page }) => {
   await page.goto(appRoute("hotkeys/target-bubbling"));
-  const log = byAppId(page, "hotkeysTargetBubble", "bubbleLogList");
+  const log = appControl(page, "hotkeysTargetBubble--bubbleLogList");
   const latest = log.locator("li.sapMLIB").first();
 
-  await byAppId(page, "hotkeysTargetBubble", "outerTargetButton").focus({ timeout: 30_000 });
+  await appControl(page, "hotkeysTargetBubble--outerTargetButton").focus({ timeout: 30_000 });
   await page.keyboard.press("Escape");
   await expect(latest).toContainText("outer target fired");
 
-  await byAppId(page, "hotkeysTargetBubble", "bubbleInput-inner").focus();
+  await appControl(page, "hotkeysTargetBubble--bubbleInput-inner").focus();
   await page.keyboard.press("Escape");
   await expect(latest).toContainText("inner target fired");
+
+  const clear = page.getByRole("button", { name: "Clear log" });
+  await clear.focus();
+  await page.keyboard.press("Escape");
+  await expect(latest).toContainText("outside nested target");
+  await clear.click();
+  await expect(log).toContainText("Focus the input or the button");
 });
 
 test.describe("control cards at phone width", () => {
@@ -87,23 +86,27 @@ test.describe("control cards at phone width", () => {
     ["kiosk/i18n-extensibility", "kioskI18nExtensibility", "i18nModeSegments"],
     ["kiosk/programmatic", "kioskProgrammatic", "useQwertyNavCompactButton"],
     ["kiosk/custom-layouts", "kioskCustomLayouts", "activeLayoutStatus"],
-  ]) {
+  ] as const) {
     test(`${route}: controls stay inside their panel, labels untruncated`, async ({ page }) => {
       await page.goto(appRoute(route));
       for (const localId of localIds) {
-        const control = byAppId(page, viewId!, localId!);
+        const control = appControl(page, `${viewId}--${localId}`);
         await control.waitFor({ timeout: 30_000 });
-        const fit = await control.evaluate((el) => {
-          const panel = el.closest(".sapMPanelContent")!.getBoundingClientRect();
-          const box = el.getBoundingClientRect();
-          const truncated = [...el.querySelectorAll(".sapMSegBBtnInner")]
-            .filter((t) => t.scrollWidth > t.clientWidth)
-            .map((t) => t.textContent);
-          return { right: box.right, panelRight: panel.right, viewport: window.innerWidth, truncated };
-        });
-        expect(fit.right, localId).toBeLessThanOrEqual(fit.panelRight);
-        expect(fit.panelRight, localId).toBeLessThanOrEqual(fit.viewport);
-        expect(fit.truncated, localId).toEqual([]);
+        // The shell animates app entry. Check the final panel position and
+        // text widths together once the control has reached its resting place.
+        await expect(async () => {
+          const fit = await control.evaluate((el) => {
+            const panel = el.closest(".sapMPanelContent")!.getBoundingClientRect();
+            const box = el.getBoundingClientRect();
+            const truncated = [...el.querySelectorAll(".sapMSegBBtnInner")]
+              .filter((t) => t.scrollWidth > t.clientWidth)
+              .map((t) => t.textContent);
+            return { right: box.right, panelRight: panel.right, viewport: window.innerWidth, truncated };
+          });
+          expect(fit.right, localId).toBeLessThanOrEqual(fit.panelRight);
+          expect(fit.panelRight, localId).toBeLessThanOrEqual(fit.viewport);
+          expect(fit.truncated, localId).toEqual([]);
+        }).toPass({ timeout: 5000 });
       }
     });
   }

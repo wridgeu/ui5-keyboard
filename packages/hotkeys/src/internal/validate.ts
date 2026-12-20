@@ -1,4 +1,5 @@
 import { parseHotkey, formatParsed, parseSequenceSteps } from "./parse";
+import { CANONICAL_SPECIAL_KEYS, FLP_SHORTCUTS } from "./constants";
 import type { Platform } from "../library";
 
 /**
@@ -44,6 +45,10 @@ export const BROWSER_SHORTCUTS: ReadonlyMap<string, string> = new Map([
   ["Meta+W", "Close tab (Mac)"],
   // Additional browser-reserved from ShortcutHelper.js
   ["Control+Q", "Quit browser (Mac/Linux)"],
+  ["Meta+Q", "Quit browser (Mac)"],
+  ["Control+R", "Reload page"],
+  ["Meta+R", "Reload page (Mac)"],
+  ["Alt+F4", "Close window (Windows/Linux)"],
   ["Control+PageUp", "Previous tab"],
   ["Control+PageDown", "Next tab"],
 ]);
@@ -55,10 +60,11 @@ export const BROWSER_SHORTCUTS: ReadonlyMap<string, string> = new Map([
  * @since 0.1.0
  */
 export const SAP_SHORTCUTS: ReadonlyMap<string, string> = new Map([
+  ...FLP_SHORTCUTS,
   ["Control+S", "Save (Fiori)"],
   ["Control+E", "Edit (Fiori)"],
   ["Control+D", "Delete (Fiori)"],
-  ["Control+Enter", "Create (Fiori)"],
+  ["Control+Enter", "Primary action (Fiori)"],
   ["Control+Shift+S", "Share (Fiori)"],
   ["Control+Shift+E", "Export (Fiori)"],
   ["Control+Shift+M", "Messages (Fiori)"],
@@ -80,33 +86,13 @@ export const SAP_SHORTCUTS: ReadonlyMap<string, string> = new Map([
  */
 export const KNOWN_KEYS: ReadonlySet<string> = new Set([
   // Letters
-  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""),
+  ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ",
   // Digits
-  ..."0123456789".split(""),
+  ..."0123456789",
   // Function keys
   ...Array.from({ length: 24 }, (_, i) => `F${i + 1}`),
   // Special keys
-  "Escape",
-  "Enter",
-  "Space",
-  "Tab",
-  "Backspace",
-  "Delete",
-  "Insert",
-  "Home",
-  "End",
-  "PageUp",
-  "PageDown",
-  "ArrowUp",
-  "ArrowDown",
-  "ArrowLeft",
-  "ArrowRight",
-  "CapsLock",
-  "NumLock",
-  "ScrollLock",
-  "Pause",
-  "PrintScreen",
-  "ContextMenu",
+  ...CANONICAL_SPECIAL_KEYS,
   // Punctuation / symbols
   "+",
   "-",

@@ -1,13 +1,13 @@
 name: Deploy Pages
 
 # Builds the static Fiori Launchpad (FLP) demo plus the framework-less web
-# components demo page and publishes them to GitHub Pages. The FLP sandbox is
-# served statically (no preview-middleware): see packages/demo-app/webapp/flp.html.
+# components demo page and publishes them to GitHub Pages. Development and Pages
+# share the SAPUI5 sandbox in packages/demo-app/webapp/flp.html.
 #
 # The demo is fully self-hosted with NO external CDN: `build:pages` builds the
-# demo with the SAPUI5 framework (ui5-pages.yaml) via `ui5 build --all`, bundling
+# demo with the SAPUI5 framework (ui5-flp.yaml) via `ui5 build --all`, bundling
 # the UI5 runtime + ushell shell into the artifact, then trims it down with
-# tools/trim-pages-dist.mjs (~525 MB -> ~140 MB).
+# tools/trim-pages-dist.mjs and adds the standalone web component tile.
 #
 # The deploy job's Setup Pages step provisions the Pages site on first run
 # (configure-pages enablement: true, source "GitHub Actions"), so no manual repo
@@ -74,9 +74,6 @@ jobs:
       - name: Build libraries and self-hosted demo app
         run: npm run build:pages
 
-      - name: Build raw web components demo page
-        run: npm run build:demo-page -w packages/kiosk-keyboard-webc
-
       - name: Assemble _site
         run: |
           set -euo pipefail
@@ -89,13 +86,6 @@ jobs:
           # --all`, trimmed). No separate custom-lib copy needed - `--all` already
           # placed ui5.hotkeys / ui5.kiosk under resources/ui5/.
           cp -r packages/demo-app/dist/. _site/
-
-          # Framework-less standalone web components demo, opened by the FLP
-          # "Raw Web Components Demo" URL tile (./webc-demo/index.html). Kept in
-          # its own folder, separate from the demo app's internal ./webc/
-          # wrapper modules.
-          mkdir -p _site/webc-demo
-          cp -r packages/kiosk-keyboard-webc/demo-dist/. _site/webc-demo/
 
           # The demo app's own index.html loads the component standalone, without
           # the Fiori Launchpad shell; replace it with a redirect so the FLP is

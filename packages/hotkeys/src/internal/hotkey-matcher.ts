@@ -1,98 +1,140 @@
 import Log from "sap/base/Log";
 import { GLOBAL_SCOPE, UnhandledReason } from "../library";
-import { findMatchInScope, type FindMatchOptions } from "./dispatch-core";
-import { matchesKeyboardEvent } from "./match";
-import { recordSkip, type SkipInfo } from "./skip-reason";
-import type RegistrationStore from "./registration-store";
-import type FocusFallbackTracker from "./FocusFallbackTracker";
-import type { HotkeyRegistration } from "./types";
 import type { HotkeyRegistrationInfo } from "../types";
+import { observeRejection } from "./callbacks";
+import { resolveIgnoreInputs } from "./dom";
+import { matchesKeyboardEvent } from "./match";
+import { isChordEnabled, toRegistrationInfo } from "./registration-options";
+import type RegistrationStore from "./registration-store";
+import type { HotkeyRegistration } from "./types";
 
-// Internal collaborators log under the public HotkeyManager component.
 const LOG_COMPONENT = "ui5.hotkeys.HotkeyManager";
 
-/** The per-event half of `findMatchInScope`'s options; each pass supplies its own registrations. */
-type MatchOptions = Omit<FindMatchOptions, "registrations">;
+/** Most specific reason recorded for the unhandled callback. */
+export interface SkipInfo {
+  reason: UnhandledReason;
+  registration?: HotkeyRegistrationInfo;
+}
 
-/**
- * The keydown matching engine. Finds the single winning registration for an
- * event (target-scoped innermost-first, then untargeted), records skip reasons
- * for the unhandled-callback, and leaves execution
- * (preventDefault/stopPropagation/callback) to the manager.
- *
- * Reads the shared registration store; resolves the event path through
- * the focus-fallback tracker; maps registrations to public info via the
- * injected callback (the manager owns that conversion).
- */
-export default class HotkeyMatcher {
-  constructor(
-    private readonly _index: RegistrationStore,
-    private readonly _focusFallback: FocusFallbackTracker,
-    private readonly _toRegistrationInfo: (reg: HotkeyRegistration) => HotkeyRegistrationInfo,
-  ) {}
+export interface KeyContext {
+  event: KeyboardEvent;
+  activeScope: string;
+  isInput: boolean;
+  popupOpen: boolean;
+}
 
-  /**
-   * Match target-scoped registrations via composedPath(), innermost-first.
-   *
-   * Scope-first ordering: active scope targets checked before global scope targets.
-   * The innermost matching target wins - once a match is found, return immediately.
-   *
-   * Returns the single matched registration, or null.
-   */
-  matchTargeted(
-    event: KeyboardEvent,
-    activeScope: string,
-    isInput: boolean,
-    popupOpen: boolean,
-    skipInfo: SkipInfo | null | undefined,
-  ): HotkeyRegistration | null {
-    const eventPath = this._getEventPath(event);
-    const pathSet = new Set(eventPath);
-    const scopesToCheck = activeScope !== GLOBAL_SCOPE ? [activeScope, GLOBAL_SCOPE] : [GLOBAL_SCOPE];
-    const matchOpts: MatchOptions = {
-      event,
-      isInput,
-      popupOpen,
-      skipInfo,
-      toRegistrationInfo: this._toRegistrationInfo,
-      logComponent: LOG_COMPONENT,
-    };
+export interface MatchContext extends KeyContext {
+  skipInfo: SkipInfo | null;
+  eligible(reg: HotkeyRegistration): boolean;
+}
 
-    for (const scope of scopesToCheck) {
-      const matched = this._matchScopeOnPath(scope, eventPath, pathSet, matchOpts);
-      if (matched) return matched;
+// Suspension skips matching entirely; RepeatIgnored is written directly on the winning match.
+const SKIP_PRIORITY: Readonly<Record<UnhandledReason, number>> = {
+  [UnhandledReason.NoMatch]: 0,
+  [UnhandledReason.TargetMismatch]: 1,
+  [UnhandledReason.RepeatIgnored]: 2,
+  [UnhandledReason.InputSuppressed]: 3,
+  [UnhandledReason.PopupSuppressed]: 4,
+  [UnhandledReason.Disabled]: 5,
+  [UnhandledReason.Suspended]: -1,
+};
+
+export function recordSkip(
+  skipInfo: SkipInfo | null | undefined,
+  reason: UnhandledReason,
+  registration: HotkeyRegistration,
+  enabled?: boolean,
+): void {
+  if (skipInfo && SKIP_PRIORITY[reason] > SKIP_PRIORITY[skipInfo.reason]) {
+    skipInfo.reason = reason;
+    skipInfo.registration = toRegistrationInfo(registration, enabled);
+  }
+}
+
+export function findMatchInScope(
+  registrations: Iterable<HotkeyRegistration>,
+  { event, isInput, popupOpen, skipInfo, eligible }: MatchContext,
+): HotkeyRegistration | null {
+  for (const registration of registrations) {
+    if (!eligible(registration)) continue;
+    const opts = registration.options;
+
+    if (!matchesKeyboardEvent(event, registration.parsedHotkey)) continue;
+
+    const enabled = isChordEnabled(registration);
+    // The predicate can remove or retarget this shortcut, or deactivate its component.
+    if (!eligible(registration)) continue;
+    if (!enabled) {
+      recordSkip(skipInfo, UnhandledReason.Disabled, registration, false);
+      continue;
     }
 
-    if (skipInfo) this._recordOffPathSkips(pathSet, scopesToCheck, event, skipInfo);
+    if (isInput && resolveIgnoreInputs(opts.ignoreInputs, registration.parsedHotkey)) {
+      recordSkip(skipInfo, UnhandledReason.InputSuppressed, registration, true);
+      continue;
+    }
+
+    if (opts.suppressInPopups && popupOpen) {
+      recordSkip(skipInfo, UnhandledReason.PopupSuppressed, registration, true);
+      continue;
+    }
+
+    // A one-shot command still owns its repeats. Do not fall through to a
+    // second shortcut or release the browser default while the key is held.
+    return registration;
+  }
+
+  return null;
+}
+
+function scopesFor(activeScope: string): string[] {
+  return activeScope === GLOBAL_SCOPE ? [GLOBAL_SCOPE] : [activeScope, GLOBAL_SCOPE];
+}
+
+export default class HotkeyMatcher {
+  constructor(private readonly _index: RegistrationStore) {}
+
+  /** Active scope wins over global. Within each scope the innermost matching target wins. */
+  matchTargeted(eventPath: EventTarget[], context: MatchContext): HotkeyRegistration | null {
+    const pathSet = new Set(eventPath);
+    const scopes = scopesFor(context.activeScope);
+    for (const scope of scopes) {
+      const match = this._matchScopeOnPath(scope, eventPath, pathSet, context);
+      if (match) return match;
+    }
+
+    if (context.skipInfo) this._recordOffPathSkips(pathSet, scopes, context);
     return null;
   }
 
-  /**
-   * Match element and callback targets for a single scope along `eventPath`
-   * innermost-first. Resolving callback targets per scope keeps both
-   * scope-first (active before global) and innermost-wins ordering intact.
-   */
+  matchUntargeted(context: MatchContext): HotkeyRegistration | null {
+    for (const scope of scopesFor(context.activeScope)) {
+      const match = findMatchInScope(this._index.getUntargetedRegistrations(scope), context);
+      if (match) return match;
+    }
+    return null;
+  }
+
   private _matchScopeOnPath(
     scope: string,
     eventPath: EventTarget[],
     pathSet: ReadonlySet<EventTarget>,
-    matchOpts: MatchOptions,
+    context: MatchContext,
   ): HotkeyRegistration | null {
     const bucket = this._index.getBucket(scope);
     if (!bucket || (bucket.targets.size === 0 && bucket.callbackTargets.size === 0)) return null;
 
     const callbackByElement =
-      bucket.callbackTargets.size > 0
-        ? this._resolveCallbackTargets(bucket.callbackTargets, pathSet, matchOpts.event, matchOpts.skipInfo)
-        : null;
+      bucket.callbackTargets.size > 0 ? this._resolveCallbackTargets(bucket.callbackTargets, pathSet, context) : null;
 
     for (const node of eventPath) {
       const staticRegs = this._index.getTargetRegistrations(bucket, node);
       const callbackRegs = callbackByElement?.get(node);
       if (!staticRegs && !callbackRegs) continue;
 
-      const registrations = [...(staticRegs ?? []), ...(callbackRegs ?? [])];
-      const matched = findMatchInScope({ ...matchOpts, registrations });
+      const registrations =
+        staticRegs && callbackRegs ? [...staticRegs, ...callbackRegs] : (staticRegs ?? callbackRegs)!;
+      const matched = findMatchInScope(registrations, context);
       if (matched) return matched;
     }
     return null;
@@ -102,22 +144,27 @@ export default class HotkeyMatcher {
   private _resolveCallbackTargets(
     callbackTargets: ReadonlyMap<HotkeyRegistration, () => Element | null>,
     pathSet: ReadonlySet<EventTarget>,
-    event: KeyboardEvent,
-    skipInfo: SkipInfo | null | undefined,
+    { event, skipInfo, eligible }: MatchContext,
   ): Map<EventTarget, HotkeyRegistration[]> | null {
     let byElement: Map<EventTarget, HotkeyRegistration[]> | null = null;
     for (const [reg, resolveTarget] of callbackTargets) {
+      if (!eligible(reg) || !matchesKeyboardEvent(event, reg.parsedHotkey)) continue;
       let resolved: Element | null;
       try {
         resolved = resolveTarget();
+        if (resolved && !(resolved instanceof Element)) {
+          observeRejection(resolved, "target", LOG_COMPONENT);
+          continue;
+        }
       } catch (error) {
         Log.warning(`target callback threw for "${reg.normalizedHotkey}": ${error}`, undefined, LOG_COMPONENT);
         continue;
       }
 
+      if (!eligible(reg)) continue;
       if (!resolved || !pathSet.has(resolved)) {
-        if (resolved && resolved.isConnected && skipInfo && matchesKeyboardEvent(event, reg.parsedHotkey)) {
-          recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg, this._toRegistrationInfo);
+        if (resolved?.isConnected && skipInfo) {
+          recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg);
         }
         continue;
       }
@@ -133,75 +180,25 @@ export default class HotkeyMatcher {
     return byElement;
   }
 
-  /**
-   * Skip-reason pass for off-path targets: records TargetMismatch for
-   * registrations whose key combo matches but whose target is not in the path.
-   */
   private _recordOffPathSkips(
     pathSet: ReadonlySet<EventTarget>,
     scopes: string[],
-    event: KeyboardEvent,
-    skipInfo: SkipInfo,
+    { event, skipInfo, eligible }: MatchContext,
   ): void {
     for (const scope of scopes) {
       const bucket = this._index.getBucket(scope);
       if (!bucket) continue;
 
       for (const [targetNode, regs] of bucket.targets) {
-        if (pathSet.has(targetNode)) continue; // Already checked in main pass
-        if (targetNode instanceof Element && !targetNode.isConnected) continue; // Skip detached DOM refs
+        if (pathSet.has(targetNode)) continue;
+        if (targetNode instanceof Element && !targetNode.isConnected) continue;
 
         for (const reg of regs) {
-          if (matchesKeyboardEvent(event, reg.parsedHotkey)) {
-            recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg, this._toRegistrationInfo);
+          if (eligible(reg) && matchesKeyboardEvent(event, reg.parsedHotkey)) {
+            recordSkip(skipInfo, UnhandledReason.TargetMismatch, reg);
           }
         }
       }
     }
-  }
-
-  /**
-   * Match untargeted registrations (two-pass: active scope → global).
-   */
-  matchUntargeted(
-    event: KeyboardEvent,
-    activeScope: string,
-    isInput: boolean,
-    popupOpen: boolean,
-    skipInfo: SkipInfo | null | undefined,
-  ): HotkeyRegistration | null {
-    const matchOpts = {
-      event,
-      isInput,
-      popupOpen,
-      toRegistrationInfo: this._toRegistrationInfo,
-      logComponent: LOG_COMPONENT,
-    };
-
-    const activeScopeMatch = findMatchInScope({
-      ...matchOpts,
-      registrations: this._index.getUntargetedRegistrations(activeScope),
-      skipInfo,
-    });
-    if (activeScopeMatch) return activeScopeMatch;
-
-    if (activeScope !== GLOBAL_SCOPE) {
-      return findMatchInScope({
-        ...matchOpts,
-        registrations: this._index.getUntargetedRegistrations(GLOBAL_SCOPE),
-        skipInfo,
-      });
-    }
-
-    return null;
-  }
-
-  /**
-   * The event's composed path, augmented with focus ancestry by the focus-fallback tracker.
-   */
-  private _getEventPath(event: KeyboardEvent): EventTarget[] {
-    const resolvedPath = event.composedPath();
-    this._focusFallback.augmentPath(event, resolvedPath);
-    return resolvedPath;
   }
 }

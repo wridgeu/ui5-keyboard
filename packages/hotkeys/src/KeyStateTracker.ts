@@ -1,9 +1,24 @@
 import { MODIFIER_KEYS } from "./internal/constants";
 import { INTERNAL_TOKEN } from "./internal/internal-token";
-import Log from "sap/base/Log";
+import { invokeCallback } from "./internal/callbacks";
 import { Platform } from "./library";
 
+import type { CanonicalModifier } from "./types";
+
 const LOG_COMPONENT = "ui5.hotkeys.KeyStateTracker";
+
+const MODIFIER_CODE_TO_NAME: Readonly<Record<string, CanonicalModifier>> = {
+  AltLeft: "Alt",
+  AltRight: "Alt",
+  ControlLeft: "Control",
+  ControlRight: "Control",
+  ShiftLeft: "Shift",
+  ShiftRight: "Shift",
+  MetaLeft: "Meta",
+  MetaRight: "Meta",
+  OSLeft: "Meta",
+  OSRight: "Meta",
+};
 
 /**
  * Tracks which keys are currently held down.
@@ -75,7 +90,7 @@ export default class KeyStateTracker {
 
   /**
    * Process a keydown event - maps `code` to `key`, ref-counts held keys.
-   * Called by EventDispatcher (step 1 of the dispatch pipeline).
+   * Called by EventDispatcher in capture after checking ownership.
    * @internal
    */
   processKeyDown(event: KeyboardEvent): void {
@@ -83,26 +98,14 @@ export default class KeyStateTracker {
     if (this._recordKeyDown(event) || released) this._notifyChange();
   }
 
-  private _recordKeyDown(event: KeyboardEvent): boolean {
-    const key = event.key;
-    const code = event.code;
-    let changed = false;
+  private _recordKeyDown({ key, code }: KeyboardEvent): boolean {
+    if (!code) return !this._heldKeyCounts.has(key) && this._incrementHeldKey(key);
 
-    if (code) {
-      const previousKey = this._heldByCode.get(code);
-      if (previousKey === key) return false;
-
-      if (previousKey !== undefined) {
-        changed = this._decrementHeldKey(previousKey) || changed;
-      }
-
-      this._heldByCode.set(code, key);
-      changed = this._incrementHeldKey(key) || changed;
-    } else {
-      if (this._heldKeyCounts.has(key)) return false;
-      changed = this._incrementHeldKey(key);
-    }
-    return changed;
+    const previousKey = this._heldByCode.get(code);
+    if (previousKey === key) return false;
+    this._heldByCode.set(code, key);
+    const removed = previousKey !== undefined && this._decrementHeldKey(previousKey);
+    return this._incrementHeldKey(key) || removed;
   }
 
   /**
@@ -115,26 +118,22 @@ export default class KeyStateTracker {
     if (this._recordKeyUp(event) || released) this._notifyChange();
   }
 
-  private _recordKeyUp(event: KeyboardEvent): boolean {
-    const key = event.key;
-
-    // macOS stuck-key fix: When a modifier is released,
-    // clear all non-modifier keys. On macOS, Cmd+Tab swallows the Tab keyup,
-    // leaving it permanently "stuck".
-    if (this._platform === Platform.Mac && MODIFIER_KEYS.has(key)) {
-      const changed = this._clearNonModifierKeys();
-      return this._releaseKeyEventIdentity(event) || changed;
+  private _recordKeyUp({ key, code }: KeyboardEvent): boolean {
+    // macOS swallows non-modifier keyups during Cmd shortcuts (e.g. Cmd+Tab).
+    const cleared = this._platform === Platform.Mac && key === "Meta" && this._clearNonModifierKeys();
+    if (code) {
+      const pressed = this._heldByCode.get(code);
+      // A duplicate release must not decrement another code with the same key.
+      if (pressed === undefined) return cleared;
+      this._heldByCode.delete(code);
+      return this._decrementHeldKey(pressed) || cleared;
     }
 
-    let changed = this._releaseKeyEventIdentity(event);
-
-    // Fallback for synthetic events without `code` where key casing can differ
-    // between keydown/keyup (e.g., Shift released before keyup).
-    if (!changed && key.length === 1) {
-      const alternateCaseKey = key === key.toLowerCase() ? key.toUpperCase() : key.toLowerCase();
-      changed = this._decrementHeldKey(alternateCaseKey);
+    // Without a physical code, Shift may have changed the case since keydown.
+    if (key.length === 1 && !this._heldKeyCounts.has(key)) {
+      key = key === key.toLowerCase() ? key.toUpperCase() : key.toLowerCase();
     }
-    return changed;
+    return this._decrementHeldKey(key) || cleared;
   }
 
   /**
@@ -143,14 +142,10 @@ export default class KeyStateTracker {
    * @internal
    */
   processBlur(): void {
-    if (this._heldKeyCounts.size > 0) {
-      this._heldKeyCounts.clear();
-      this._heldByCode.clear();
-      this._notifyChange();
-      return;
-    }
-
     this._heldByCode.clear();
+    if (this._heldKeyCounts.size === 0) return;
+    this._heldKeyCounts.clear();
+    this._notifyChange();
   }
 
   /**
@@ -178,25 +173,12 @@ export default class KeyStateTracker {
     };
     let changed = false;
     for (const [code, key] of this._heldByCode) {
-      const modifier = /^(Alt|Control|Shift|Meta)(?:Left|Right)$/.exec(code)?.[1];
+      const modifier = Object.hasOwn(MODIFIER_CODE_TO_NAME, code) ? MODIFIER_CODE_TO_NAME[code] : undefined;
       if (!modifier || code === event.code || down[modifier]) continue;
       this._heldByCode.delete(code);
       changed = this._decrementHeldKey(key) || changed;
     }
     return changed;
-  }
-
-  private _releaseKeyEventIdentity(event: KeyboardEvent): boolean {
-    const code = event.code;
-    if (code) {
-      const keyFromCode = this._heldByCode.get(code);
-      if (keyFromCode !== undefined) {
-        this._heldByCode.delete(code);
-        return this._decrementHeldKey(keyFromCode);
-      }
-    }
-
-    return this._decrementHeldKey(event.key);
   }
 
   private _clearNonModifierKeys(): boolean {
@@ -236,15 +218,11 @@ export default class KeyStateTracker {
 
   private _notifyChange(): void {
     if (this._changeCallback) {
-      try {
-        this._changeCallback(this.getHeldKeys());
-      } catch (error) {
-        Log.error(
-          "KeyStateTracker change callback threw",
-          error instanceof Error ? error : String(error),
-          LOG_COMPONENT,
-        );
-      }
+      invokeCallback(
+        () => this._changeCallback?.(this.getHeldKeys()),
+        "KeyStateTracker change callback",
+        LOG_COMPONENT,
+      );
     }
   }
 }

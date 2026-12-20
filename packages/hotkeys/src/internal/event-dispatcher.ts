@@ -1,94 +1,52 @@
 import Log from "sap/base/Log";
 import { Platform } from "../library";
-import { MODIFIER_KEYS } from "./constants";
+import { invokeCallback } from "./callbacks";
+import { hasNoModifiers, isNonActionKeyEvent } from "./constants";
 import { INTERNAL_TOKEN } from "./internal-token";
-import type { SkipInfo } from "./skip-reason";
+import type HotkeyRecorder from "../HotkeyRecorder";
+import FocusFallbackTracker from "./FocusFallbackTracker";
 import KeyStateTracker from "../KeyStateTracker";
-import type { KeyboardDispatchGuard } from "../types";
+import EventOwnership from "./event-ownership";
+import { isControlShortcut, isReservedShortcut } from "./native-keys";
+import { getEventTarget, isInputElement } from "./dom";
+import type { HotkeyManagerOptions, KeyboardDispatchGuard } from "../types";
+import type { SkipInfo } from "./hotkey-matcher";
 
 const LOG_COMPONENT = "ui5.hotkeys.EventDispatcher";
 
-/**
- * Interface that an interceptor must implement.
- * Used internally by HotkeyRecorder.
- * @internal
- */
-export interface KeyEventInterceptor {
-  /** Return true to consume the event and block further dispatch. */
-  onKeyDown(event: KeyboardEvent): boolean;
-  /** Called when this interceptor is replaced by another or cleared by destroy(). */
-  onDetached(): void;
+/** Snapshot taken before control handlers can change the set of live shortcuts. */
+export interface PressSnapshot {
+  revision: number;
+  sequenceRevision: number;
+  hasOverrides: boolean;
+  /** Shared by the capture and bubble passes, so an Escape fallback is consumed only once. */
+  path?: EventTarget[];
+  skipInfo?: SkipInfo;
 }
 
-/**
- * Event context produced by processHotkeys and forwarded to processSequences
- * and emitUnhandled through the dispatcher pipeline return value.
- * @internal
- */
-export interface EventContext {
-  activeScope: string;
-  isInput: boolean;
-  popupOpen: boolean;
-  skipInfo: SkipInfo | null;
-}
-
-/**
- * Result of processHotkeys - carries both the consumed flag and the
- * event context that the later pipeline steps need.
- * @internal
- */
-export interface HotkeyDispatchResult {
-  /** Whether the event was consumed by a hotkey registration. */
-  consumed: boolean;
-  /** Context from the hotkey pass, forwarded to processSequences and emitUnhandled. */
-  eventContext: EventContext;
-}
-
-/**
- * Interface implemented by HotkeyManager (via anonymous handler object)
- * to receive dispatched events from the pipeline.
- * @internal
- */
-export interface HotkeyDispatchHandler {
-  /** Hotkey dispatch - receives pre-filtered, non-suspended keydowns. */
-  processHotkeys(event: KeyboardEvent): HotkeyDispatchResult;
-  /** Sequence dispatch - same contract. Returns true if consumed (full match OR partial advance). */
-  processSequences(event: KeyboardEvent, eventContext: EventContext): boolean;
-  /** Drop pending sequence matches: a key the sequence step never sees breaks the sequence. */
+interface HotkeyDispatchHandler {
+  snapshot(): PressSnapshot;
+  dispatch(event: KeyboardEvent, press: PressSnapshot, override: boolean): boolean;
   resetSequences(): void;
-  /** Unhandled emission for a keydown blocked by suspension before matching ran. */
   emitSuspended(event: KeyboardEvent): void;
-  /** Unhandled emission for a keydown nothing consumed, with the context from processHotkeys. */
-  emitUnhandled(event: KeyboardEvent, eventContext: EventContext): void;
 }
 
 class DispatchGuard implements KeyboardDispatchGuard {
-  private _active = true;
-  private _owner: EventDispatcher | null;
-  readonly reason: string;
-
-  constructor(owner: EventDispatcher, reason: string) {
-    this._owner = owner;
-    this.reason = reason;
-  }
+  constructor(
+    private _owner: EventDispatcher | null,
+    readonly reason: string,
+  ) {}
 
   release(): void {
-    if (!this._active) return;
-    this._active = false;
     this._owner?._releaseGuard(this);
     this._owner = null;
   }
 
   get isActive(): boolean {
-    return this._active;
+    return this._owner !== null;
   }
 
-  /**
-   * Called by EventDispatcher.destroy() to invalidate without triggering release logic.
-   * @internal
-   */
-  _invalidate(): void {
-    this._active = false;
+  invalidate(): void {
     this._owner = null;
   }
 }
@@ -96,46 +54,57 @@ class DispatchGuard implements KeyboardDispatchGuard {
 /**
  * Centralized keyboard event dispatcher.
  *
- * Owns all DOM listeners (`window` capture for keydown/keyup, `window` bubble for blur,
- * `document` visibilitychange),
- * provides a deterministic 7-step dispatch pipeline, and exposes an RAII-style suspend guard.
+ * Observe key state in capture. Except for explicit overrides, wait for the
+ * event to bubble past the shell, UI5 commands and the focused control.
  *
  * Instantiated and owned by HotkeyManager.
  *
  * @internal - not part of the public API.
  */
 export default class EventDispatcher {
-  private _handler: HotkeyDispatchHandler;
-  private _keyStateTracker: KeyStateTracker;
-  private _destroyed = false;
+  readonly focusFallback: FocusFallbackTracker;
+  private readonly _ownership: EventOwnership;
+  private readonly _keyStateTracker: KeyStateTracker;
+  private _active = true;
+  // A control may stop propagation before bubble, and trusted browser events run
+  // a microtask checkpoint between capture and bubble (so queueMicrotask cannot
+  // clear this). WeakRef lets _bubbling keep press alive only for the live event.
+  private _press: WeakRef<PressSnapshot> | null = null;
+  private readonly _bubbling = new WeakMap<KeyboardEvent, PressSnapshot>();
+  private readonly _recordedKeys = new Set<string>();
 
-  private readonly _guards: Set<DispatchGuard> = new Set();
-
-  // Interceptor slot (e.g., HotkeyRecorder)
-  private _interceptor: KeyEventInterceptor | null = null;
-
-  // Live recorders and the callback that tells each one this dispatcher is gone.
-  private readonly _recorderTeardowns: Map<object, () => void> = new Map();
-
-  private _platform: Platform;
-
-  // One controller detaches all window listeners atomically in destroy().
+  private readonly _guards = new Set<DispatchGuard>();
+  private readonly _recorders = new Set<HotkeyRecorder>();
+  private _recorder: HotkeyRecorder | null = null;
   private readonly _listenerAbort = new AbortController();
 
-  constructor(handler: HotkeyDispatchHandler, platform: Platform) {
-    this._handler = handler;
-    this._platform = platform;
-
-    this._keyStateTracker = new KeyStateTracker(platform, INTERNAL_TOKEN);
-
+  constructor(
+    private readonly _handler: HotkeyDispatchHandler,
+    private readonly _platform: Platform,
+    options: HotkeyManagerOptions,
+  ) {
+    this._ownership = new EventOwnership(options);
+    this._keyStateTracker = new KeyStateTracker(_platform, INTERNAL_TOKEN);
     const { signal } = this._listenerAbort;
-    window.addEventListener("keydown", this._onKeyDown.bind(this), { capture: true, signal });
+    this.focusFallback = new FocusFallbackTracker(signal, (event) => this._acceptsFocus(event));
+
+    window.addEventListener("keydown", this._onCapture.bind(this), { capture: true, signal });
+    window.addEventListener("keydown", this._onKeyDown.bind(this), { signal });
     window.addEventListener("keyup", this._onKeyUp.bind(this), { capture: true, signal });
     window.addEventListener("blur", this._onBlur.bind(this), { signal });
+    if (this._ownership.trackInteractions) {
+      window.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (this._canListen && !this._ownership.owns(event)) this._clearState();
+        },
+        { capture: true, signal },
+      );
+    }
     document.addEventListener(
       "visibilitychange",
       () => {
-        if (document.visibilityState === "hidden") this._keyStateTracker.processBlur();
+        if (document.visibilityState === "hidden") this._onBlur();
       },
       { signal },
     );
@@ -145,25 +114,57 @@ export default class EventDispatcher {
     return this._keyStateTracker;
   }
 
+  get active(): boolean {
+    return this._active && !this.destroyed;
+  }
+
+  get destroyed(): boolean {
+    return this._listenerAbort.signal.aborted;
+  }
+
+  private get _canListen(): boolean {
+    return this.active && document.visibilityState !== "hidden";
+  }
+
+  setActive(active: boolean): void {
+    if (active === this._active) return;
+    this._active = active;
+    if (!active) this._onBlur();
+  }
+
+  /** Losing the app or changing scope ends both the current press and all pending sequences. */
+  interrupt(): void {
+    this._press = null;
+    this._handler.resetSequences();
+  }
+
+  isCurrent(press: PressSnapshot): boolean {
+    return this.active && this._press?.deref() === press;
+  }
+
+  private _acceptsFocus(event: FocusEvent): boolean {
+    if (!this._canListen) return false;
+    if (this._ownership.owns(event)) return true;
+    if (event.type === "focusin") this._clearState();
+    return false;
+  }
+
   // ──────────────────────────────────────────────
   // Suspend guard API
   // ──────────────────────────────────────────────
 
   /**
-   * Suspend hotkey/sequence dispatch. Returns an RAII guard handle.
+   * Suspend chord and sequence dispatch until all guards have been released.
    *
-   * While any guard is active, steps 5-7 of the pipeline are skipped
-   * and unhandled fires with `Suspended` reason.
+   * Acquiring a guard interrupts the press. While a guard is held, an
+   * otherwise dispatchable key emits the `Suspended` reason.
    *
    * @param reason - Debug-only metadata (no runtime behavior change).
-   * @throws Error if the dispatcher has been destroyed.
    */
   suspendDispatch(reason?: string): KeyboardDispatchGuard {
-    if (this._destroyed) {
-      throw new Error("Cannot suspend dispatch on a destroyed EventDispatcher");
-    }
     const guard = new DispatchGuard(this, reason ?? "");
     this._guards.add(guard);
+    this.interrupt();
     Log.debug(
       `Dispatch suspended (reason: "${guard.reason}", active guards: ${this._guards.size})`,
       undefined,
@@ -186,172 +187,200 @@ export default class EventDispatcher {
   }
 
   // ──────────────────────────────────────────────
-  // Interceptor API
+  // Recording
   // ──────────────────────────────────────────────
 
-  /**
-   * Set the active interceptor. Replaces any existing interceptor.
-   */
-  setInterceptor(interceptor: KeyEventInterceptor): void {
-    if (this._interceptor && this._interceptor !== interceptor) {
-      Log.warning("Replacing active interceptor - previous interceptor will be detached", undefined, LOG_COMPONENT);
-      this._interceptor.onDetached();
-    }
-    this._interceptor = interceptor;
+  trackRecorder(recorder: HotkeyRecorder): void {
+    this._recorders.add(recorder);
   }
 
-  /**
-   * Clear the interceptor, but only if the given owner is the current one.
-   * Prevents one recorder from accidentally clearing another's interceptor.
-   */
-  clearInterceptor(owner: KeyEventInterceptor): void {
-    if (this._interceptor === owner) {
-      this._interceptor = null;
+  untrackRecorder(recorder: HotkeyRecorder): void {
+    this._recorders.delete(recorder);
+  }
+
+  startRecording(recorder: HotkeyRecorder): void {
+    if (!this._canListen || this._recorder === recorder) return;
+    this.interrupt();
+    const previous = this._recorder;
+    this._recorder = recorder;
+    if (previous) {
+      Log.warning("Replacing active recorder", undefined, LOG_COMPONENT);
+      invokeCallback(() => previous.onDetached(), "Recorder onDetached", LOG_COMPONENT);
     }
   }
 
-  /** Whether `interceptor` currently receives keydowns. */
-  isInterceptor(interceptor: KeyEventInterceptor): boolean {
-    return this._interceptor === interceptor;
+  stopRecording(recorder: HotkeyRecorder): void {
+    if (this._recorder === recorder) this._recorder = null;
   }
 
-  // ──────────────────────────────────────────────
-  // Recorder tracking
-  // ──────────────────────────────────────────────
-
-  trackRecorder(recorder: object, onDestroyed: () => void): void {
-    this._recorderTeardowns.set(recorder, onDestroyed);
-  }
-
-  /**
-   * Remove a recorder from the tracking set. Called by recorder.destroy().
-   */
-  untrackRecorder(recorder: object): void {
-    this._recorderTeardowns.delete(recorder);
+  isRecording(recorder: HotkeyRecorder): boolean {
+    return this._recorder === recorder;
   }
 
   // ──────────────────────────────────────────────
   // Lifecycle
   // ──────────────────────────────────────────────
 
-  /**
-   * Destroy the dispatcher: remove all listeners, invalidate guards,
-   * notify interceptor and tracked recorders, destroy KeyStateTracker.
-   */
   destroy(): void {
-    if (this._destroyed) return;
-    this._destroyed = true;
-
     this._listenerAbort.abort();
+    this._press = null;
+    this._recordedKeys.clear();
+    this._ownership.destroy();
+    this.focusFallback.reset();
 
     for (const guard of this._guards) {
-      guard._invalidate();
+      guard.invalidate();
     }
     this._guards.clear();
 
-    if (this._interceptor) {
-      this._interceptor.onDetached();
-      this._interceptor = null;
-    }
-
-    for (const onDestroyed of this._recorderTeardowns.values()) {
-      onDestroyed();
-    }
-    this._recorderTeardowns.clear();
+    const previous = this._recorder;
+    this._recorder = null;
+    if (previous) invokeCallback(() => previous.onDetached(), "Recorder onDetached", LOG_COMPONENT);
+    // Each recorder removes itself from the set on destruction.
+    for (const recorder of this._recorders) recorder.destroy();
 
     this._keyStateTracker.destroy();
   }
 
   // ──────────────────────────────────────────────
-  // Private: Event handlers (the pipeline)
+  // DOM events
   // ──────────────────────────────────────────────
 
-  private _onKeyDown(event: KeyboardEvent): void {
-    // Step 1: Key state tracking - ALWAYS, even for modifiers/IME
-    this._keyStateTracker.processKeyDown(event);
+  private _onCapture(event: KeyboardEvent): void {
+    if (!this._canListen) return;
+    if (!this._ownership.owns(event)) {
+      this._clearState();
+      return;
+    }
 
-    // Step 2: Interceptor (modal capture)
-    // Interceptor handles its own DOM event manipulation (preventDefault, etc.)
-    // Wrapped in try-catch so a throwing onRecord/onCancel callback does not
-    // kill the pipeline.
-    if (this._interceptor) {
-      try {
-        if (this._interceptor.onKeyDown(event)) {
-          this._handler.resetSequences();
-          return;
-        }
-      } catch (error) {
-        Log.error("Interceptor onKeyDown threw", error instanceof Error ? error : String(error), LOG_COMPONENT);
-        event.preventDefault();
-        // Do NOT stopImmediatePropagation - let analytics/a11y listeners still observe the event
-        this._handler.resetSequences();
+    // An earlier press stopped before window bubble. It must break a sequence
+    // even if the native handler only called stopPropagation().
+    if (this._press) this.interrupt();
+    const press = this._handler.snapshot();
+    this._press = new WeakRef(press);
+    this._keyStateTracker.processKeyDown(event);
+    if (!this.isCurrent(press)) return;
+    if (this.shouldIgnoreKey(event)) {
+      this._press = null;
+      return;
+    }
+    if (this._recorder && event.key === "Escape" && hasNoModifiers(event)) {
+      // The dialog may consume Escape before window bubble. End the recording
+      // here without cancelling the dialog's own close action.
+      this.interrupt();
+      this._cancelRecording();
+      return;
+    }
+    if (event.defaultPrevented || event.cancelBubble) {
+      this.interrupt();
+      return;
+    }
+
+    if (this._processOverride(event, press)) {
+      this.interrupt();
+      return;
+    }
+    if (isReservedShortcut(event, this._ownership.inLaunchpad) && !this._recordableTab(event)) {
+      this.interrupt();
+      if (event.key === "Tab") this._cancelRecording();
+      return;
+    }
+    this._bubbling.set(event, press);
+  }
+
+  private _processOverride(event: KeyboardEvent, press: PressSnapshot): boolean {
+    const key = event.code || event.key;
+    // A new physical press also recovers from a lost keyup.
+    if (!event.repeat) this._recordedKeys.delete(key);
+    if (!press.hasOverrides || this._recorder || this._recordedKeys.has(key) || this.isDispatchSuspended())
+      return false;
+    return this._handler.dispatch(event, press, true) || !this.isCurrent(press);
+  }
+
+  /** Even an opted-in Tab recording waits for the control's own handlers. */
+  private _recordableTab(event: KeyboardEvent): boolean {
+    if (event.key !== "Tab" || isInputElement(getEventTarget(event))) return false;
+    return this._recorder?.recordTab === true || this._recordedKeys.has(event.code || event.key);
+  }
+
+  private _onKeyDown(event: KeyboardEvent): void {
+    const press = this._bubbling.get(event);
+    this._bubbling.delete(event);
+    if (!press || !this.isCurrent(press)) return;
+    try {
+      if (event.defaultPrevented || event.cancelBubble || isControlShortcut(event)) {
+        this.interrupt();
         return;
       }
+      if (this._recordKey(event)) return;
+      if (this.isDispatchSuspended()) {
+        this._handler.emitSuspended(event);
+        return;
+      }
+      this._handler.dispatch(event, press, false);
+    } finally {
+      if (this.isCurrent(press)) this._press = null;
     }
+  }
 
-    // Step 3: Pre-filter: IME, modifier-only, AltGr
-    if (this._preFilterEvent(event)) return;
-
-    // Step 4: Suspend guard check
-    if (this._guards.size > 0) {
-      this._handler.resetSequences();
-      this._handler.emitSuspended(event);
-      return;
+  private _recordKey(event: KeyboardEvent): boolean {
+    const key = event.code || event.key;
+    const recorded = this._recordedKeys.has(key);
+    if (recorded) {
+      if (isInputElement(getEventTarget(event))) return true;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return true;
     }
-
-    // Step 5: Hotkey dispatch
-    const hotkeyResult = this._handler.processHotkeys(event);
-
-    // A guard taken by a step-5 callback already blocks this keydown's sequence step.
-    if (this._guards.size > 0) {
-      this._handler.resetSequences();
-      return;
+    if (!this._recorder) return false;
+    if (event.repeat || isInputElement(getEventTarget(event))) return true;
+    try {
+      if (!this._recorder.onKeyDown(event)) return false;
+    } catch (error) {
+      Log.error("Recorder onKeyDown threw", error instanceof Error ? error : String(error), LOG_COMPONENT);
+      event.preventDefault();
     }
+    if (this.active) this._recordedKeys.add(key);
+    this._handler.resetSequences();
+    return true;
+  }
 
-    // Step 6: Sequence dispatch - reuses the popup state from step 5
-    const sequenceConsumed = this._handler.processSequences(event, hotkeyResult.eventContext);
-
-    // Step 7: Unhandled emission - passes eventContext from step 5 explicitly
-    if (!hotkeyResult.consumed && !sequenceConsumed) {
-      this._handler.emitUnhandled(event, hotkeyResult.eventContext);
+  private _cancelRecording(): void {
+    try {
+      this._recorder?.cancel();
+    } catch (error) {
+      Log.error("Recorder cancellation threw", String(error), LOG_COMPONENT);
     }
   }
 
   private _onKeyUp(event: KeyboardEvent): void {
+    if (!this._canListen) return;
+    this._recordedKeys.delete(event.code || event.key);
     this._keyStateTracker.processKeyUp(event);
   }
 
   private _onBlur(): void {
+    this._ownership.reset();
+    this._clearState();
+  }
+
+  /** On a shell interaction clear the app's state, but remember who last had focus. */
+  private _clearState(): void {
+    this.interrupt();
+    this.focusFallback.reset();
+    this._recordedKeys.clear();
+    this._cancelRecording();
     this._keyStateTracker.processBlur();
   }
 
-  // ──────────────────────────────────────────────
-  // Private: Pre-filter
-  // ──────────────────────────────────────────────
+  /** IME composition, bare modifiers and Windows AltGr are text input, never shortcuts. */
+  shouldIgnoreKey(event: KeyboardEvent): boolean {
+    if (isNonActionKeyEvent(event)) return true;
 
-  /**
-   * Returns true when a keydown event is Windows AltGr character input
-   * (Ctrl+Alt with AltRight held, or `AltGraph` modifier state active).
-   */
-  isAltGrEvent(event: KeyboardEvent): boolean {
-    if (this._platform !== Platform.Windows) return false;
-    if (event.getModifierState("AltGraph")) return true;
-    return event.ctrlKey && event.altKey && this._keyStateTracker.isCodeHeld("AltRight");
-  }
-
-  /**
-   * Filters out IME composition, modifier-only presses, and AltGr character
-   * input. Returns true if the event should be silently dropped.
-   */
-  private _preFilterEvent(event: KeyboardEvent): boolean {
-    // IME composition - not a hotkey attempt
-    if (event.isComposing || event.keyCode === 229) return true;
-
-    // Pure modifier key press - not a hotkey attempt
-    if (MODIFIER_KEYS.has(event.key)) return true;
-
-    if (this.isAltGrEvent(event)) return true;
-
-    return false;
+    return (
+      this._platform === Platform.Windows &&
+      (event.getModifierState("AltGraph") ||
+        (event.ctrlKey && event.altKey && this._keyStateTracker.isCodeHeld("AltRight")))
+    );
   }
 }

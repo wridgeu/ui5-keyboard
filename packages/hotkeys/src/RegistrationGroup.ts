@@ -1,4 +1,5 @@
 import Log from "sap/base/Log";
+import { trackRegistration } from "./internal/registration-handle";
 import type Router from "sap/ui/core/routing/Router";
 import type { Router$BeforeRouteMatchedEvent } from "sap/ui/core/routing/Router";
 import type {
@@ -48,9 +49,8 @@ interface RegistrationGroupManager {
  * @since 0.1.0
  */
 export default class RegistrationGroup {
-  private _manager: RegistrationGroupManager;
+  private _manager: RegistrationGroupManager | null;
   private _handles: Set<HotkeyRegistrationHandle> = new Set();
-  private _destroyed = false;
   private _onDispose: (() => void) | null;
   private _routerCleanup: (() => void) | null = null;
   private _routeScope: ScopeHandle | null = null;
@@ -63,8 +63,7 @@ export default class RegistrationGroup {
   /**
    * Register a hotkey and track its handle in this group.
    *
-   * The returned handle is the manager's handle. Handles whose registrations
-   * are unregistered individually are pruned lazily from the group's tracking.
+   * The manager removes the handle from this group on unregister or replacement.
    *
    * @param hotkey - Hotkey string (e.g. "Mod+S", "Escape").
    * @param callback - Callback invoked when the hotkey matches.
@@ -74,9 +73,9 @@ export default class RegistrationGroup {
    * @since 0.1.0
    */
   register(hotkey: Hotkey, callback: HotkeyCallback, options?: HotkeyOptions): HotkeyRegistrationHandle {
-    if (this._destroyed) throw new Error("Cannot register on a destroyed RegistrationGroup");
+    if (!this._manager) throw new Error("Cannot register on a destroyed RegistrationGroup");
     const handle = this._manager.register(hotkey, callback, options);
-    this._handles.add(handle);
+    trackRegistration(this._handles, handle);
     return handle;
   }
 
@@ -90,35 +89,39 @@ export default class RegistrationGroup {
    * open dialog's, stay on top until their owner releases them. Both listeners
    * are automatically detached when `destroyAll()` is called.
    *
-   * Calling this again silently replaces the previous router.
+   * Calling this again silently replaces the previous router. Once replaced, or once
+   * the group is destroyed, the previous attachment's listeners ignore any event
+   * already in flight, even when the same router is attached again.
    *
    * @param router - A UI5 Router or any object with `attachBeforeRouteMatched` / `detachBeforeRouteMatched` and `attachBypassed` / `detachBypassed`.
    * @since 0.1.0
    */
   enableRouterIntegration(router: Router): void {
-    if (this._destroyed) throw new Error("Cannot enableRouterIntegration on a destroyed RegistrationGroup");
+    if (!this._manager) throw new Error("Cannot enableRouterIntegration on a destroyed RegistrationGroup");
 
-    if (this._routerCleanup) {
-      this._routerCleanup();
-      this._routerCleanup = null;
-    }
+    this._routerCleanup?.();
+    this._routerCleanup = null;
 
+    // UI5 snapshots its listener list, so an earlier listener can detach us mid-event.
     const handler = (event: Router$BeforeRouteMatchedEvent) => {
+      if (this._routerCleanup !== cleanup || !this._manager) return;
       const routeName = event.getParameter("name");
       const trimmed = typeof routeName === "string" ? routeName.trim() : "";
       this._routeScope = this._manager._replaceScope(this._routeScope, trimmed || null);
     };
 
     const bypassedHandler = () => {
+      if (this._routerCleanup !== cleanup || !this._manager) return;
       this._routeScope = this._manager._replaceScope(this._routeScope, null);
     };
 
-    router.attachBeforeRouteMatched(handler, this);
-    router.attachBypassed(bypassedHandler, this);
-    this._routerCleanup = () => {
+    const cleanup = () => {
       router.detachBeforeRouteMatched(handler, this);
       router.detachBypassed(bypassedHandler, this);
     };
+    router.attachBeforeRouteMatched(handler, this);
+    router.attachBypassed(bypassedHandler, this);
+    this._routerCleanup = cleanup;
 
     Log.info("Router integration enabled (via group)", undefined, "ui5.hotkeys.RegistrationGroup");
   }
@@ -129,37 +132,27 @@ export default class RegistrationGroup {
    * @since 0.1.0
    */
   destroyAll(): void {
-    if (this._destroyed) return;
-
-    if (this._routerCleanup) {
-      this._routerCleanup();
-      this._routerCleanup = null;
-    }
-
-    this._routeScope?.release();
-    this._routeScope = null;
-
-    for (const h of this._handles) {
-      h.unregister();
-    }
-    this._handles.clear();
-    this._destroyed = true;
-    this._dispose();
+    this._finalize(false);
   }
 
-  /** @internal Called by HotkeyManager.destroy() to finalize lifecycle-bound groups. */
+  /** @internal The manager clears the entire scope stack and both registration stores. */
   _onManagerDestroy(): void {
-    if (this._destroyed) return;
+    this._finalize(true);
+  }
 
-    if (this._routerCleanup) {
-      this._routerCleanup();
-      this._routerCleanup = null;
+  private _finalize(managerDestroyed: boolean): void {
+    if (!this._manager) return;
+    this._manager = null;
+    this._routerCleanup?.();
+    this._routerCleanup = null;
+    if (!managerDestroyed) {
+      this._routeScope?.release();
+      for (const handle of this._handles) handle.unregister();
     }
-
     this._routeScope = null;
     this._handles.clear();
-    this._destroyed = true;
-    this._dispose();
+    this._onDispose?.();
+    this._onDispose = null;
   }
 
   /**
@@ -168,7 +161,7 @@ export default class RegistrationGroup {
    * @since 0.1.0
    */
   get isDestroyed(): boolean {
-    return this._destroyed;
+    return this._manager === null;
   }
 
   /**
@@ -188,7 +181,7 @@ export default class RegistrationGroup {
    */
   getRegistrations(): ReadonlyArray<HotkeyRegistrationInfo> {
     this._pruneInactive();
-    if (this._handles.size === 0) return [];
+    if (!this._manager || !this._handles.size) return [];
     const ids = new Set<string>();
     for (const handle of this._handles) {
       ids.add(handle.id);
@@ -196,15 +189,10 @@ export default class RegistrationGroup {
     return this._manager.getRegistrations().filter((info) => ids.has(info.id));
   }
 
-  /** Drop handles whose registrations were unregistered individually. */
+  /** Also support groups constructed with a custom manager that returns plain handles. */
   private _pruneInactive(): void {
     for (const handle of this._handles) {
       if (!handle.isActive) this._handles.delete(handle);
     }
-  }
-
-  private _dispose(): void {
-    this._onDispose?.();
-    this._onDispose = null;
   }
 }

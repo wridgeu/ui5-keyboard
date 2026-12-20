@@ -1,7 +1,8 @@
 diff --git a/node_modules/@ui5/webcomponents-tools/lib/cem/cem.js b/node_modules/@ui5/webcomponents-tools/lib/cem/cem.js
+index a6b7c1f..adbd250 100644
 --- a/node_modules/@ui5/webcomponents-tools/lib/cem/cem.js
 +++ b/node_modules/@ui5/webcomponents-tools/lib/cem/cem.js
-@@ -1,1 +1,14 @@
+@@ -1,3 +1,16 @@
 +// Resolve the vendored analyzer's legacy API from the analyzer dependency.
 +const { registerHooks } = require("node:module")
 +const analyzer = require("node:url").pathToFileURL(require.resolve("@custom-elements-manifest/analyzer")).href
@@ -16,6 +17,8 @@ diff --git a/node_modules/@ui5/webcomponents-tools/lib/cem/cem.js b/node_modules
 +})
 +
  const cemCLI = require("./patch/@custom-elements-manifest/analyzer/cli.js")
+ 
+ const main = async argv => {
 diff --git a/node_modules/@ui5/webcomponents-tools/lib/cem/custom-elements-manifest.config.mjs b/node_modules/@ui5/webcomponents-tools/lib/cem/custom-elements-manifest.config.mjs
 index 0d37576..62daded 100644
 --- a/node_modules/@ui5/webcomponents-tools/lib/cem/custom-elements-manifest.config.mjs

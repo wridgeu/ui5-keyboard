@@ -17,7 +17,7 @@
                         text="1) Scope check: Active Scope should show the detail route while this page is open." class="sapUiSmallMarginTop" />
                     <Text text="2) Shortcut check: F5 should trigger the detail-specific action; Ctrl/Cmd+S should still work globally." />
                     <Text
-                        text="3) Recorder check: Record captures one hotkey event; Escape cancels; Backspace/Delete clears the value." />
+                        text="3) Record a shortcut. Escape cancels recording. Backspace or Delete clears the shortcut." />
                 </VBox>
             </Panel>
 
@@ -44,7 +44,7 @@
 
             <Panel headerText="Record a Shortcut (HotkeyRecorder)" class="sapUiSmallMarginBottom">
                 <VBox class="sapUiSmallMargin">
-                    <Text text="Click Record, then press one hotkey (one action key with optional modifiers)." />
+                    <Text text="Choose Record, then press a shortcut. While the button has focus, Enter and Space activate it and recording continues." />
                     <Text text="After recording, the shortcut is active. Press it to trigger a MessageToast." class="sapUiTinyMarginTop" />
                     <Text text="Use Reset to clear the shortcut and record a new one." />
                     <Text text="Examples that work: G, F5, Ctrl+Shift+K, Alt+ArrowDown." class="sapUiTinyMarginTop" />

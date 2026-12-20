@@ -8,71 +8,32 @@
 
 <h1 align="center">ui5-lib-hotkeys</h1>
 
-> Part of the [ui5-keyboard](../../README.md) monorepo. See also: [ui5-lib-kiosk-keyboard](../kiosk-keyboard/README.md) and [kiosk-keyboard-webc](../kiosk-keyboard-webc/README.md).
+> Part of the [ui5-keyboard](../../README.md) monorepo. Related packages include [ui5-lib-kiosk-keyboard](../kiosk-keyboard/README.md) and [kiosk-keyboard-webc](../kiosk-keyboard-webc/README.md).
 
-Document-level keyboard shortcut management (`ui5.hotkeys`) for SAPUI5/OpenUI5 applications: scope-based activation, cross-platform modifier normalization, multi-key sequences, hotkey recording, and UI5 lifecycle integration.
+Use `ui5.hotkeys` for shortcuts that span controls, follow a route, or need a runtime binding. For a single action with focus inside one view, start with [UI5 CommandExecution](#compared-to-sapuicorecommandexecution).
 
-> [!IMPORTANT]
-> **UI5 compatibility**
-> Declared floor: UI5 1.136, a long-term-maintenance (LTS) release and the lowest version SAP's UI5 tooling accepts in `manifest.json`. The package is built, type-checked, and tested against 1.136.
-> True implementation floor: UI5 1.120. The library only uses APIs available since 1.120 (`DataType.registerEnum()`, `Lib.init({ apiVersion: 2 })`), so apps pinned to an older LTS down to 1.120 work too.
+**Create one manager per app component.** Controllers share it and own their registrations. In the Fiori launchpad (FLP), the shell, UI5 commands and focused controls get the first chance to handle a key.
+
+[Quick start](#quick-start) · [Migration](#upgrading-an-existing-app) · [Native priority](#native-shortcut-priority) · [API](#hotkeymanager) · [Troubleshooting](#troubleshooting)
 
 ## Features
 
-**Core**
+- Scope shortcuts to a route, a dialog or a DOM target. Group them for cleanup in `onExit()`.
+- Use `Mod` for Command on macOS and Control on Windows or Linux. Format a binding for display or record a new one.
+- Register single combinations and [multi-key sequences](#sequences). Track held keys, suppress repeats and update options without rebinding.
+- Keep typing, IME composition, Windows AltGr and native navigation available. [Validate](#validation) shortcuts for browser and SAP conflicts.
 
-- Document-level shortcuts with no focus requirement, unlike `sap.ui.core.CommandExecution`
-- Scope stack for view-scoped, dialog-scoped, or fragment-scoped shortcuts
-- Two-pass matching where scoped handlers always take priority over global ones
-- Smart input suppression that auto-suppresses single-key shortcuts in text fields but allows Ctrl/Cmd combos
-- Cross-platform `Mod` key that resolves to Cmd on macOS, Ctrl on Windows/Linux
-- Conflict detection with configurable behavior: warn, error, replace, or allow
-- AltGr guard that prevents false matches on Windows international keyboards
-
-**Integrations**
-
-- Router integration for automatic scope management tied to route changes
-- Dialog suppression with lazy-loaded `sap.m.InstanceManager` (no hard sap.m dependency)
-- Target element binding for element-scoped hotkeys
-
-**Advanced**
-
-- Multi-key sequences (e.g., `G` then `E`) with configurable timeout
-- Hotkey recorder for "press a key" settings UIs
-- Held-key state tracking with macOS stuck-key fix
-- Hotkey validation with browser and SAP Fiori conflict warnings
-
-**Developer Experience**
-
-- Type-safe `Hotkey` string type with IDE autocomplete for known key combinations
-- Live option updates via `handle.setOptions()` without re-registering
-- Platform-aware display formatting with native modifier symbols on macOS
-- Proper UI5 enum registration via `DataType.registerEnum()`
-
-**Robustness**
-
-- IME composition guard for CJK input method events
-- Shadow DOM support via `composedPath()` for accurate event target detection
-- Key repeat filtering (on by default)
-- Callback error isolation (errors in handlers don't crash the manager)
+**Compatibility.** The supported minimum is UI5 1.136. The library uses OpenUI5 and probes already loaded SAPUI5 services in FLP. The [test matrix](../../docs/shared/TESTING.md) also covers older and newer runtimes. The demo sandbox uses SAPUI5 1.154.
 
 ## Installation
-
-Install from npm:
 
 ```bash
 npm install ui5-lib-hotkeys
 ```
 
-In this monorepo, dependencies are managed via npm workspaces (`npm install` at the root).
+Your app provides UI5. The npm package includes prebuilt modules, a UI5 build manifest, TypeScript declarations and sources for editor navigation. UI5 Tooling can serve or build it without a transpiler.
 
-The published npm package ships the prebuilt UI5 library root directly:
-
-- native `.ui5/build-manifest.json` at the package root so UI5 CLI reuses the prebuild with no transpiler required
-- prebuilt runtime assets under `resources/ui5/hotkeys/` (minified JS and `library-preload.js`)
-- TypeScript declarations (`index.d.ts`, `.d.ts`, `.d.ts.map`) and `src/` sources for editor Go to Definition
-
-Declare the library in your app `manifest.json`:
+Declare `ui5.hotkeys` under `sap.ui5.dependencies.libs` in your app's `manifest.json`.
 
 ```json
 {
@@ -86,13 +47,11 @@ Declare the library in your app `manifest.json`:
 }
 ```
 
-Ensure your app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1.136**, the declared LTS floor (apps pinned down to 1.120 also work).
+Set `sap.ui5.dependencies.minUI5Version` to `1.136` or later.
 
 ### 1. Installed package + UI5 Tooling (default)
 
-Recommended for published/runtime usage (works in both pure JavaScript and TypeScript apps). Keep the library in `manifest.json` and let UI5 Tooling resolve the prebuilt package from `node_modules`.
-
-For TypeScript apps, add `"ui5-lib-hotkeys"` to `compilerOptions.types` in `tsconfig.json` (no `paths` mapping needed):
+For TypeScript, add `ui5-lib-hotkeys` to the UI5 types your app already uses. An OpenUI5 app needs no SAPUI5 type package. An SAPUI5 app can keep `@sapui5/types` in place of `@openui5/types`. Both use the same public API without `paths` mappings.
 
 ```json
 {
@@ -102,7 +61,7 @@ For TypeScript apps, add `"ui5-lib-hotkeys"` to `compilerOptions.types` in `tsco
 }
 ```
 
-If your app build should copy the library resources into the app `dist/`, add the UI5 project name to `builder.settings.includeDependency`:
+To copy the library resources into your app's `dist/`, include the UI5 project name in `ui5.yaml`.
 
 ```yaml
 builder:
@@ -111,13 +70,7 @@ builder:
       - ui5.hotkeys
 ```
 
-> [!NOTE]
->
-> - Use the UI5 project name `ui5.hotkeys` here, not the npm package name `ui5-lib-hotkeys`.
-> - `includeDependency` is a build concern. `ui5 serve` resolves the installed UI5 dependency without it.
-> - Because `.ui5/build-manifest.json` sits at the package root, UI5 CLI skips rebuilding the library and reuses the prebuilt assets directly.
-
-If you deploy the built app to a plain static server while bootstrapping UI5 from CDN, also map the library namespace to the copied `resources/` folder:
+`ui5 serve` resolves the installed library without `includeDependency`. If a static site loads UI5 from a CDN, map the library namespace to the copied `resources/` directory.
 
 ```html
 <script
@@ -134,7 +87,7 @@ If you deploy the built app to a plain static server while bootstrapping UI5 fro
 
 ### 2. Workspace checkout + UI5 Tooling transpilation
 
-For monorepos and local development against a source checkout (where `ui5.yaml` is at the workspace root). Enable dependency transpilation in both the build task and dev server middleware:
+When you work against the TypeScript source in this workspace, run `npm install` at the repository root. Enable dependency transpilation for both the build and the development server.
 
 ```yaml
 builder:
@@ -155,14 +108,11 @@ server:
           allowDeclareFields: true
 ```
 
-> [!NOTE]
->
-> - Do not add `ui5.hotkeys` under `framework.libraries`; it is a custom UI5 dependency, not a framework library.
-> - Keep the `manifest.json` dependency shown above, and keep `builder.settings.includeDependency: [ui5.hotkeys]` if your app build should bundle the library resources.
+Keep the app's `manifest.json` dependency. The `framework.libraries` list is for UI5 framework libraries. For a self-contained build also use `includeDependency` as shown above.
 
 ### 3. Static middleware escape hatch
 
-Use this when you want explicit runtime serving without the package joining your app's UI5 dependency graph.
+To serve prebuilt resources outside UI5 Tooling's dependency graph, mount the package directly.
 
 ```bash
 npm install -D ui5-middleware-servestatic
@@ -178,136 +128,188 @@ server:
         npmPackagePath: ui5-lib-hotkeys/resources/ui5/hotkeys
 ```
 
-Notes:
-
-- This is mainly a dev-server/runtime option.
-- If you need the library resources inside the app build output as well, prefer mode 1 with `includeDependency`, or copy the resources explicitly as part of your deployment process.
-
-Lazy loading via `"lazy": true` and `Lib.load()` is supported but typically unnecessary; the library is lightweight (no CSS, no heavy dependencies) and best loaded eagerly at app startup.
+This middleware serves files during development. For deployment, use `includeDependency` or copy the resources into the app build. For lazy loading, set `"lazy": true` in the manifest and call `Lib.load()` before using the library.
 
 ## Quick Start
 
+Create the manager in `Component.init()`. Give controllers access through `getHotkeyManager()`. The [demo component](../demo-app/webapp/Component.ts) and [detail controller](../demo-app/webapp/controller/Detail.controller.ts) show both sides.
+
+### FLP Component Pattern
+
+The same component works standalone and in FLP. Register the router integration once, before the first route matches. If your app has no router, omit the two router lines.
+
 ```ts
-import MessageToast from "sap/m/MessageToast";
+import UIComponent from "sap/ui/core/UIComponent";
 import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-import type RegistrationGroup from "ui5/hotkeys/RegistrationGroup";
 
-// In your Component.init():
-const manager = new HotkeyManager();
+export default class Component extends UIComponent {
+  static metadata = {
+    manifest: "json",
+    interfaces: ["sap.ui.core.IAsyncContentCreation"],
+  };
 
-// Create a group and wire up router integration
-const hotkeys: RegistrationGroup = manager.createGroup();
-hotkeys.enableRouterIntegration(this.getRouter());
+  private manager: HotkeyManager | undefined;
 
-// Register a global shortcut
-hotkeys.register(
-  "Mod+S",
-  (event) => {
-    // Save logic - Cmd+S on Mac, Ctrl+S on Windows/Linux
-    MessageToast.show("Saved!");
-  },
-  { description: "Save" },
-);
+  override init(): void {
+    super.init();
+    this.manager = new HotkeyManager({ component: this });
+    const group = this.manager.createGroup();
+    group.enableRouterIntegration(this.getRouter());
+    this.getRouter().initialize();
+  }
 
-// Register a view-scoped shortcut (scope = route name)
-hotkeys.register(
-  "F5",
-  () => {
-    this.onRefresh();
-  },
-  { scope: "detail", description: "Refresh detail" },
-);
+  getHotkeyManager(): HotkeyManager {
+    if (!this.manager) throw new Error("Hotkeys are only available during the component lifetime.");
+    return this.manager;
+  }
 
-// Handles returned by the group are normal handles
-const handle = hotkeys.register("Mod+D", () => nav(), { description: "Nav" });
-handle.setOptions({ enabled: () => model.getProperty("/isDirty") });
+  // UI5 keep-alive lifecycle hooks
+  override onDeactivate(): void {
+    this.manager?.setActive(false);
+  }
+  override onActivate(): void {
+    this.manager?.setActive(true);
+  }
 
-// Clean up everything in one call (e.g., in Component.exit)
-manager.destroy();
+  // Hosts using the FLP suspend/restore contract
+  suspend(): void {
+    this.manager?.setActive(false);
+  }
+  restore(): void {
+    this.manager?.setActive(true);
+  }
+
+  override exit(): void {
+    this.manager?.destroy();
+    this.manager = undefined;
+  }
+}
 ```
+
+A host can destroy the component on navigation or [keep it alive](https://help.sap.com/docs/ABAP_PLATFORM_NEW/a7b390faab1140c087b8926571e942b7/921e7e2e45494f9a87ae70624155fd7c.html). Forward the hooks your host calls. These hooks alone do not enable keep-alive. On exit, release the manager reference because the shell can retain the most recently closed component.
+
+| Transition         | What happens                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `setActive(false)` | Ignores input, cancels recording and clears held keys, pending sequences, timers and Escape focus history.     |
+| `setActive(true)`  | Resumes with the same registrations, scopes and suspension guards. Repeated activation is safe.                |
+| `destroy()`        | Detaches DOM and router listeners, finalizes groups and recorders, invalidates handles and releases callbacks. |
+
+A [controller group](#registration-group) can now register `Mod+S` or `G I` on this manager. Use the route name as the scope and release the group in `onExit()`.
+
+### Upgrading an existing app
+
+1. **Identify the owner.** Pass `component: this` to the manager in your component. A manager with no owner in a detected launchpad logs a warning and ignores events, even for an override. Standalone `new HotkeyManager()` and `new HotkeyManager(Platform.Mac)` still work.
+2. **Check for native bindings.** Ordinary shortcuts run at window bubble. Keep a UI5 command wired to its action once. Check any binding that used to intercept focus navigation, text editing or a shell shortcut.
+3. **Handle app switches.** Connect the [lifecycle hooks](#flp-component-pattern) for retained apps. Add static-area dialogs as dependents of their view. Use `ownsEvent` for custom hosts that can identify their own roots and overlays.
+4. **Review repeats and recording.** One-shot chords retain their cancellation settings on repeats. Tab cancels recording by default. Scope changes, suspension and starting a recording clear pending sequences.
+
+### Native shortcut priority
+
+The manager observes key state in capture. Ordinary bindings, sequences and recorders wait for window bubble. If a focused control, UI5 command or shell handler cancels the default action or stops propagation, the app leaves the key alone.
+
+- **In FLP**, [launchpad shortcuts](https://help.sap.com/docs/ABAP_PLATFORM_NEW/a7b390faab1140c087b8926571e942b7/50b3da02a3184d509275bc84593a9502.html) include Alt+A/F/H/M/N/S, Ctrl+comma, Ctrl+F1, Ctrl+Shift+F and Command+Shift+F. The manager reserves these even when an iframe forwards a key without cancellation, the header is hidden or search is off. Ctrl+S is available in the app when unclaimed.
+- **In every host**, Tab, Shift+Tab, F6, Shift+F6 and UI5 technical shortcuts stay available. Focused controls retain editing, activation and navigation keys. `ignoreInputs: false` and `suppressInPopups: false` only relax those individual filters.
+- **On the document body**, FLP requires a visible, connected app root. The manager checks the current foreground app. If that service is unavailable, the app needs a focus or pointer interaction. A shell interaction blocks the fallback.
+
+Use `overrideNative: true` only for an intentional collision. For example, an editor could take Alt+H while full screen and focused. Outside the editor the launchpad keeps its Home shortcut.
+
+```ts
+const binding = manager.register("Alt+H", () => editor.showHistory(), {
+  scope: "editor",
+  target: () => editor.getDomRef() ?? null,
+  enabled: () => editor.isFullScreen(),
+  overrideNative: true,
+});
+```
+
+Only that chord runs at window capture. Keep `stopPropagation: true` to prevent delivery to document and control handlers. With `false`, both actions can run. Ownership, activation, guards, recording, composition and registration filters still apply. An override cannot undo an earlier listener or guarantee delivery of a browser or OS shortcut. Sequences reject this option. To change it, call `binding.unregister()` and register a new binding.
+
+### Saving an edit
+
+Use one Save handler for the button and the shortcut. For a simple string field, `<Input value="{draft>/text}" valueLiveUpdate="true" />` keeps the draft current while the field still has focus. Without live updates a bound model can still hold the previous value. The manager never synthesizes blur or a field-group event.
+
+```ts
+onSave(): void {
+  const draft = this.readAndValidateDraft();
+  if (draft) this.saveDraft(draft);
+}
+
+// During controller setup
+this.group.register("Mod+S", () => this.onSave(), { scope: "edit" });
+```
+
+Run the same validation on `validateFieldGroup` where appropriate. For typed or asynchronous bindings, confirm parsing and validation succeeded before saving. Keep the previous committed value on error. The [integration controller](../demo-app/webapp/controller/Integration.controller.ts) and [view](../demo-app/webapp/view/Integration.view.xml) demonstrate the string case.
 
 ## API Stability
 
-Recommended stable consumer imports:
+Use these entry points for application code.
 
 ```ts
 import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-import type Router from "sap/ui/core/routing/Router";
 import type RegistrationGroup from "ui5/hotkeys/RegistrationGroup";
-import type KeyStateTracker from "ui5/hotkeys/KeyStateTracker";
 import type HotkeyRecorder from "ui5/hotkeys/HotkeyRecorder";
 import { formatForDisplay } from "ui5/hotkeys/format";
 import { ConflictBehavior, GLOBAL_SCOPE, UnhandledReason } from "ui5/hotkeys/library";
-import type { Hotkey, KeyboardDispatchGuard, KeyStateTrackerApi, ScopeHandle } from "ui5/hotkeys/types";
+import type {
+  Hotkey,
+  HotkeyManagerOptions,
+  KeyboardDispatchGuard,
+  KeyStateTrackerApi,
+  ScopeHandle,
+} from "ui5/hotkeys/types";
 ```
 
-`HotkeyRecorder` is exported as a type and returned by `manager.createRecorder()`; its constructor is internal. `manager.getKeyStateTracker()` returns a `KeyStateTrackerApi` (the read-only tracker interface in `ui5/hotkeys/types`); the backing `KeyStateTracker` class is constructed internally.
-
-Advanced modules are available but may change without a semver-stable guarantee: anything under `ui5/hotkeys/internal/*` is internal-only, and the re-export entry points (`ui5/hotkeys/parse`, `ui5/hotkeys/match`, `ui5/hotkeys/platform`, `ui5/hotkeys/validate`, `ui5/hotkeys/constants`) are non-stable, with `ui5/hotkeys/format` the supported exception.
+Create groups, recorders and the key state tracker through the manager. The `internal/` modules are private. The utility modules `parse`, `match`, `platform`, `validate` and `constants` can change outside the stable API.
 
 ## HotkeyManager
 
-The central manager that owns all keyboard shortcut registrations, DOM listeners, and scope state.
+Use the [component's manager](#flp-component-pattern) in the examples below. The constructor accepts a `Platform` or a `HotkeyManagerOptions` object. Passing `Platform.Mac` is equivalent to passing `{ platform: Platform.Mac }`.
 
-```ts
-import HotkeyManager from "ui5/hotkeys/HotkeyManager";
+| Option              | Meaning                                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform`          | Defaults to `detectPlatform()`. Drives `Mod` resolution and platform-specific guards.                                                                                                                                           |
+| `component`         | Use this component's current root and owned UI5 controls, including dependents in the static area. A connected standalone root also accepts unfocused page keys. FLP checks the [foreground app](#flp-component-pattern) first. |
+| `ownsEvent`         | A custom predicate for keyboard and focus events. Replaces `component` detection. Return `true` only for events from the app and its own overlays. An exception denies ownership.                                               |
+| `isPopoverBlocking` | Return `false` only for a known nonblocking entry from `sap.m.InstanceManager.getOpenPopovers()`. Other results and exceptions keep suppression active. Dialogs always count as open.                                           |
 
-const manager = new HotkeyManager();
-```
+The manager checks for `sap/ushell/Container` at construction without requesting it. A standalone host that has already loaded this module also gets FLP safeguards. Pass `component` or `ownsEvent` in that case. When several roots share a standalone window, supply `ownsEvent` or activate only the foreground manager.
 
-The constructor takes an optional `Platform` (`new HotkeyManager(Platform.Mac)`) that drives `Mod` resolution and platform-specific dispatch guards; it defaults to `detectPlatform()`.
-
-| Method                                 | Description                                                                  |
-| -------------------------------------- | ---------------------------------------------------------------------------- |
-| `register(hotkey, callback, options?)` | Register a shortcut or sequence (space-separated keys), returns a handle     |
-| `createGroup()`                        | Create a registration group for collective cleanup                           |
-| `pushScope(scopeId)`                   | Push a scope onto the stack, returns a `ScopeHandle` (since 0.2.0)           |
-| `popScope(scopeId)`                    | Remove the topmost entry with this ID, wherever it sits                      |
-| `getActiveScope()`                     | Get the current top-of-stack scope                                           |
-| `getScopeStack()`                      | Get a snapshot of the full scope stack (bottom-to-top)                       |
-| `resetToGlobalScope()`                 | Pop all non-global scopes in one call                                        |
-| `getRegistrations()`                   | Get all active registrations (hotkeys and sequences)                         |
-| `getRegistrationsForScope(scopeId)`    | Filter registrations by scope (hotkeys and sequences)                        |
-| `findRegistrations(predicate)`         | Find registrations matching a predicate function                             |
-| `getPlatform()`                        | Get the detected platform                                                    |
-| `suspendDispatch(reason?)`             | Suspend dispatch, returns a guard handle                                     |
-| `isDispatchSuspended()`                | Whether dispatch is currently suspended                                      |
-| `createRecorder(options)`              | Create a HotkeyRecorder instance                                             |
-| `getKeyStateTracker()`                 | Access the held-key state tracker                                            |
-| `setUnhandledHandler(callback)`        | Set callback for unhandled key events                                        |
-| `addGenericRootId(id)`                 | Register an element ID as a generic focus root                               |
-| `removeGenericRootId(id)`              | Remove a previously registered generic root ID                               |
-| `destroy()`                            | Full teardown: removes DOM listeners, finalizes all groups, clears all state |
+| Method                                 | Description                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `register(hotkey, callback, options?)` | Register a shortcut or sequence (space-separated keys), returns a handle                             |
+| `createGroup()`                        | Create a registration group for collective cleanup                                                   |
+| `pushScope(scopeId)`                   | Push a scope onto the stack, returns a `ScopeHandle` (since 0.2.0)                                   |
+| `popScope(scopeId)`                    | Remove the topmost entry with this ID, wherever it sits                                              |
+| `getActiveScope()`                     | Get the current top-of-stack scope                                                                   |
+| `getScopeStack()`                      | Get a snapshot of the full scope stack (bottom-to-top)                                               |
+| `resetToGlobalScope()`                 | Pop all non-global scopes in one call                                                                |
+| `getRegistrations()`                   | Get all active registrations (hotkeys and sequences)                                                 |
+| `getRegistrationsForScope(scopeId)`    | Filter registrations by scope (hotkeys and sequences)                                                |
+| `findRegistrations(predicate)`         | Find registrations matching a predicate function                                                     |
+| `getPlatform()`                        | Get the detected platform                                                                            |
+| `suspendDispatch(reason?)`             | Suspend dispatch, returns a guard handle                                                             |
+| `isDispatchSuspended()`                | Whether any dispatch guard is held                                                                   |
+| `setActive(active)`                    | Deactivate or reactivate a retained component without losing registrations                           |
+| `isActive()`                           | Whether the manager is active and has not been destroyed. Individual events still require ownership. |
+| `createRecorder(options)`              | Create a HotkeyRecorder instance                                                                     |
+| `getKeyStateTracker()`                 | Access the held-key state tracker                                                                    |
+| `setUnhandledHandler(callback)`        | Set callback for unhandled key events                                                                |
+| `addGenericRootId(id)`                 | Register an element ID as a generic focus root                                                       |
+| `removeGenericRootId(id)`              | Remove a previously registered generic root ID                                                       |
+| `destroy()`                            | Detach listeners, finalize groups and release registrations                                          |
 
 ### Registration
 
 ```ts
-// Simple key
-manager.register("Escape", (event) => dialog.close());
-
-// Modifier combo (Mod = Cmd on Mac, Ctrl on Windows/Linux)
-manager.register("Mod+S", (event) => save());
-
-// Multiple modifiers
-manager.register("Ctrl+Shift+K", (event) => deleteLines());
-
-// With full options
-manager.register(
-  "F5",
-  (event, details) => {
-    console.log(`Hotkey "${details.hotkey}" fired in scope "${details.scope}"`);
-    refresh();
-  },
-  {
-    scope: "editor",
-    description: "Refresh editor",
-    enabled: () => !model.getProperty("/isLoading"),
-    ignoreRepeat: true,
-  },
-);
+manager.register("Mod+S", save);
+manager.register("F5", refresh, {
+  scope: "editor",
+  description: "Refresh editor",
+  enabled: () => !model.getProperty("/isLoading"),
+});
 ```
 
-The callback receives the `KeyboardEvent` and a `HotkeyCallbackDetails` object:
+The callback receives the `KeyboardEvent` and `HotkeyCallbackDetails`.
 
 | Field          | Type           | Description                                                                   |
 | -------------- | -------------- | ----------------------------------------------------------------------------- |
@@ -315,83 +317,58 @@ The callback receives the `KeyboardEvent` and a `HotkeyCallbackDetails` object:
 | `parsedHotkey` | `ParsedHotkey` | The parsed key and modifier flags (for a sequence, those of its last step)    |
 | `scope`        | `string`       | The scope of the registration that fired                                      |
 
-Whitespace separates the steps of a [sequence](#sequences), so it cannot appear inside a single combination: `"Ctrl+S"` is one hotkey, `"Ctrl+K Ctrl+S"` is a two-step sequence, and `"Ctrl + S"` splits into the steps `Ctrl`, `+` and `S`, which `register()` rejects because the step `Ctrl` names no key.
+Whitespace separates [sequence steps](#sequences). Use `"Ctrl+S"` for one chord and `"Ctrl+K Ctrl+S"` for two. `"Ctrl + S"` is invalid.
 
-**Keyboard layouts.** Matching follows the character the key types (`event.key`), not its position on the board. On a German QWERTZ keyboard `Mod+Z` fires on the key labelled Z, and on a French AZERTY keyboard the unshifted digit-row key that types `&` does not fire the hotkey `"1"`. The physical key (`event.code`) is consulted only where a modifier rewrites the character: macOS Option+letter (Option+D types `∂`, and still matches `Alt+D`), and a digit with Shift or Option held (Shift+4 types `$`, and still matches `Shift+4`).
+**Keyboard layouts.** Matching uses `event.key`. On German QWERTZ, `Mod+Z` follows the key labelled Z. On French AZERTY, the unshifted key that types `&` does not match `"1"`. The matcher also uses `event.code` when macOS Option changes a letter or Shift or Option changes a digit. For example, `Shift+4` can still match `$`.
 
 ### Registration Options
 
-| Option             | Type                                         | Default        | Description                                                                                              |
-| ------------------ | -------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------- |
-| `enabled`          | `boolean \| () => boolean`                   | `true`         | Whether the registration is active. Functions are evaluated on every keypress.                           |
-| `preventDefault`   | `boolean`                                    | `true`         | Call `event.preventDefault()` on match                                                                   |
-| `stopPropagation`  | `boolean`                                    | `true`         | Call `event.stopPropagation()` on match                                                                  |
-| `ignoreInputs`     | `boolean \| "auto"`                          | `"auto"`       | Suppress in text fields. `"auto"` suppresses single keys but allows Ctrl/Meta combos and Escape.         |
-| `scope`            | `string`                                     | `"__global__"` | Scope this hotkey belongs to. Use `GLOBAL_SCOPE` constant. Must be non-empty if provided.                |
-| `description`      | `string`                                     | `""`           | Human-readable description for cheatsheets                                                               |
-| `ignoreRepeat`     | `boolean`                                    | `true`         | Ignore held-key repeat events                                                                            |
-| `suppressInPopups` | `boolean`                                    | `true`         | Suppress when a UI5 popup (dialog or popover) is open                                                    |
-| `conflictBehavior` | `ConflictBehavior`                           | `"warn"`       | How to handle duplicate registrations                                                                    |
-| `target`           | `Element \| (() => Element \| null) \| null` | `null`         | Bind to a specific element instead of the document                                                       |
-| `timeout`          | `number`                                     | `1000`         | Sequences only: timeout in ms between keys before the sequence resets                                    |
-| `onPending`        | `SequencePendingCallback \| null`            | `null`         | Sequences only: callback fired after each intermediate key match; pass `null` to `setOptions()` to clear |
+| Option             | Type                                         | Default        | Description                                                                                                 |
+| ------------------ | -------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `enabled`          | `boolean \| () => boolean`                   | `true`         | A matching candidate can run only when enabled.                                                             |
+| `overrideNative`   | `boolean`                                    | `false`        | Check this single chord before the shell and UI5. Immutable once registered.                                |
+| `preventDefault`   | `boolean`                                    | `true`         | Call `event.preventDefault()` on match                                                                      |
+| `stopPropagation`  | `boolean`                                    | `true`         | Call `event.stopPropagation()` on match                                                                     |
+| `ignoreInputs`     | `boolean \| "auto"`                          | `"auto"`       | In editable fields, auto allows Ctrl or Meta combinations and Escape. Native editing keys remain protected. |
+| `scope`            | `string`                                     | `"__global__"` | Scope this hotkey belongs to. Use `GLOBAL_SCOPE` constant. Must be non-empty if provided.                   |
+| `description`      | `string`                                     | `""`           | Human-readable description for cheatsheets                                                                  |
+| `ignoreRepeat`     | `boolean`                                    | `true`         | Skip repeated callbacks while retaining cancellation and blocking lower-priority matches.                   |
+| `suppressInPopups` | `boolean`                                    | `true`         | Suppress when a UI5 dialog or popover is open or the key comes from a menu.                                 |
+| `conflictBehavior` | `ConflictBehavior`                           | `"warn"`       | How to handle duplicate registrations                                                                       |
+| `target`           | `Element \| (() => Element \| null) \| null` | `null`         | Bind to a specific element instead of the document                                                          |
+| `timeout`          | `number`                                     | `1000`         | Maximum interval between sequence steps, in milliseconds                                                    |
+| `onPending`        | `SequencePendingCallback \| null`            | `null`         | Report intermediate sequence steps. Set to `null` to stop notifications.                                    |
 
 ### Registration Handle
 
-`register()` returns a handle with lifecycle control and live updates:
-
 ```ts
-const handle = manager.register("Mod+S", saveHandler, { description: "Save" });
-
-handle.id; // "hk_1" - unique registration ID
-handle.isActive; // true - not yet unregistered
-
-// Update options without re-registering
-handle.setOptions({ enabled: false });
-handle.setOptions({ description: "Save Document" });
-handle.setOptions({ ignoreRepeat: false });
-// Remove the registration
+const handle = manager.register("Mod+S", save, { description: "Save" });
+handle.setOptions({ enabled: () => draft.isDirty(), description: "Save draft" });
+// When the action goes away
 handle.unregister();
-handle.isActive; // false
 ```
 
-**Updatable options via `setOptions()`:**
+Chords support live changes to `enabled`, `description`, `preventDefault`, `stopPropagation`, `ignoreInputs`, `ignoreRepeat`, `suppressInPopups` and `target`. See [sequences](#sequences) for their update rules. Changing `scope`, `conflictBehavior` or `overrideNative` requires a new registration.
 
-All [Registration Options](#registration-options) except `scope` and `conflictBehavior` can be updated at any time. On a sequence handle the set is narrower still - see [Sequences](#sequences):
-
-```ts
-handle.setOptions({
-  enabled: () => model.getProperty("/isDirty"),
-  description: "Save (modified)",
-  preventDefault: false,
-  stopPropagation: false,
-  ignoreInputs: true,
-  ignoreRepeat: false,
-  target: document.getElementById("myPanel"),
-});
-```
-
-> [!WARNING]
-> Changing `scope` or `conflictBehavior` via `setOptions()` throws an error. Unregister and re-register instead.
+After removal, `isActive` is false and `id`, `hotkey`, `scope`, `description` and `sequence` are still readable. Calling `unregister()` again is safe. Calling `setOptions()` throws.
 
 ### Registration Group
 
-`createGroup()` returns a `RegistrationGroup` that tracks all registrations made through it, enabling single-call cleanup:
+Create a group per controller instance. In this example `getTypedComponent()` is the [demo's typed owner accessor](../demo-app/webapp/controller/BaseController.ts). The component owns the manager and the route integration.
 
 ```ts
 import type RegistrationGroup from "ui5/hotkeys/RegistrationGroup";
 
-// Create a group (in onInit)
-private _hotkeys!: RegistrationGroup;
+// In the controller
+private group!: RegistrationGroup;
 
-onInit(): void {
-  this._hotkeys = manager.createGroup();
-  this._hotkeys.register("F5", handler, { scope: "main" });
-  this._hotkeys.register("G I", handler, { scope: "main" });
+override onInit(): void {
+  this.group = this.getTypedComponent().getHotkeyManager().createGroup();
+  this.group.register("Mod+S", () => this.onSave(), { scope: "edit" });
 }
 
-onExit(): void {
-  this._hotkeys.destroyAll(); // Unregisters all tracked handles
+override onExit(): void {
+  this.group.destroyAll();
 }
 ```
 
@@ -404,469 +381,210 @@ onExit(): void {
 | `size`                       | Number of currently active registrations                                                |
 | `isDestroyed`                | Whether `destroyAll()` has been called                                                  |
 
-Handles returned by the group are normal `HotkeyRegistrationHandle`. `setOptions()`, `unregister()`, and all properties work as usual. Individually unregistering a handle decrements the group's `size`.
+Removing or replacing a binding also removes it from its group. Destroying a group leaves other groups intact. Component teardown destroys any remaining groups.
 
-Group-level introspection can drive scoped shortcut UIs:
+For a shortcut list, use `group.getRegistrations()` or the manager's `getRegistrations()`, `getRegistrationsForScope()` or `findRegistrations()`. Each returns read-only `HotkeyRegistrationInfo` snapshots. Keep `enabled` predicates cheap and free of side effects, as these methods also evaluate them.
 
-```ts
-const registrationsForThisController = this._hotkeys.getRegistrations();
-
-// Example: render a quick hint list (includes both hotkeys and sequences)
-registrationsForThisController.forEach((entry) => {
-  console.log(entry.normalizedHotkey, entry.description);
-});
-```
-
-Each entry returned by `getRegistrations()`, `getRegistrationsForScope()`, and `findRegistrations()` is a readonly `HotkeyRegistrationInfo`:
-
-| Field                                                                   | Notes                                                              |
-| ----------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| `id`, `hotkey`, `normalizedHotkey`, `scope`, `description`              | Identity and registration metadata                                 |
-| `enabled`                                                               | Resolved to the current value (the `enabled` closure is evaluated) |
-| `preventDefault`, `stopPropagation`, `ignoreRepeat`, `suppressInPopups` | Resolved dispatch flags                                            |
-| `ignoreInputs`                                                          | `boolean \| "auto"`                                                |
-| `conflictBehavior`                                                      | `ConflictBehavior`                                                 |
-| `hasTarget`                                                             | Whether a target is bound (flag only, not the DOM reference)       |
-| `sequence`                                                              | The sequence steps (`string[]`), or `null` for single-key hotkeys  |
-| `timeout`                                                               | Sequence step timeout in ms, or `null` for single-key hotkeys      |
-
-Use `sequence !== null` (or `timeout !== null`) to tell sequence registrations apart from single-key hotkeys.
-
-#### Groups and Lifecycle
-
-Each lifecycle owner should create exactly one group and destroy it in its corresponding teardown hook. Do not reuse groups across instances.
-
-| Lifecycle owner  | Create group in | Destroy group in                   |
-| ---------------- | --------------- | ---------------------------------- |
-| Controller       | `onInit()`      | `onExit()`                         |
-| Component        | `init()`        | `exit()` (via `manager.destroy()`) |
-| Dialog / Popover | `afterOpen`     | `afterClose`                       |
-
-- **Controller (`onInit`/`onExit`)**: create one group in `onInit()`, register through it, call `destroyAll()` in `onExit()`.
-  This only unregisters entries that were created through that specific group; other groups stay active.
-- **View lifecycle**: if a view/controller is recreated by routing, do not reuse old groups/handles across instances.
-- **Component lifecycle**: call `manager.destroy()` in `Component.exit()`. This finalizes all groups, removes all DOM listeners, and clears all state.
-
-#### Reducing Boilerplate with a Controller Extension
-
-If multiple controllers repeat the same `createGroup` / `destroyAll` pattern, wrap the registration in a UI5 `ControllerExtension` that creates the group in `onInit()` and calls `destroyAll()` in `onExit()`, so each controller reuses it without its own teardown code. This is an app-level pattern, not shipped by the library, so it adds no bundle cost to consumers who don't need it.
-
-#### Scope Stacking
-
-The scope stack controls which hotkeys are active. The global scope is always at the bottom and cannot be pushed or removed. Each `pushScope()` adds a layer on top and returns a `ScopeHandle`; `handle.release()` removes exactly that layer, wherever it sits by then.
-
-`ScopeHandle` (since 0.2.0) has `id` (the normalized scope ID), `release()` (idempotent) and `isActive` (false once the entry is released, popped, cleared by `resetToGlobalScope()`, or the manager is destroyed). In 0.1.x `pushScope()` returned `void` and `popScope()` threw unless the ID was on top.
-
-```
-                  ┌─────────────────┐
-  top of stack -> │ confirmDialog   │  <- active scope
-                  ├─────────────────┤
-                  │ detail          │
-                  ├─────────────────┤
-  always present  │ __global__      │  <- fallthrough target
-                  └─────────────────┘
-```
-
-Matching order: the dispatcher checks the topmost scope first. If no scoped handler matches the key, global-scope handlers fire as a fallback. In the diagram above, a hotkey registered with `scope: "confirmDialog"` fires first; if no match is found there, global handlers are checked. Handlers in `"detail"` do not fire while `"confirmDialog"` is on top.
-
-Hotkey matching reads the active scope once per keydown, so a scope pushed or released inside a hotkey callback applies to hotkey matching from the next key. The same keydown's sequence step already sees the new scope.
-
-Scope stack guards:
-
-- `pushScope("__global__")` throws. The global scope is always present and must not be pushed manually.
-- `pushScope(x)` where `x` is already the top of the stack throws. This catches an accidental double push for the same scope.
-- `popScope(x)` removes the topmost entry with ID `x`, even when other scopes sit above it. When no entry has that ID (it was already released, popped or reset), it logs a warning and changes nothing. Prefer `handle.release()`: it removes the entry it was returned for, never another entry with the same ID.
-
-#### Popup Overlay Pattern
-
-Dialogs and popovers typically push a dedicated scope so their hotkeys shadow the parent view. When the popup closes, releasing the scope restores the parent's hotkeys automatically. The release is safe after a route change too: router integration replaces only its own entry, so the dialog's entry stays on top until the dialog releases it.
-
-Release the handle from the dialog's close event (`afterClose`): Escape and `closeOnNavigation` close the dialog too, and the router never clears a manually pushed scope.
-
-Registrations meant to run while the popup is open need `suppressInPopups: false`; the default suppresses every hotkey while a UI5 dialog or popover is open.
-
-```ts
-// In a controller that opens a confirmation dialog:
-onOpenConfirmDialog(): void {
-  const manager = this.getHotkeyManager();
-  const group = manager.createGroup();
-  const scope = manager.pushScope("confirmDialog");
-
-  group.register("Enter", () => this.onConfirm(), {
-    scope: "confirmDialog",
-    suppressInPopups: false,
-    description: "Confirm action",
-  });
-
-  // Escape is left to sap.m.Dialog, which closes on it; see ARCHITECTURE "Dialog Escape Interop".
-  this._confirmDialog.attachEventOnce("afterClose", () => {
-    group.destroyAll();
-    scope.release(); // parent view's hotkeys are active again
-  });
-  this._confirmDialog.open();
-}
-```
-
-#### Router Integration (Group-Level)
-
-Router integration is configured on a `RegistrationGroup`, not on the manager. The group's `destroyAll()` automatically detaches the router listener and releases its route scope entry, so cleanup is guaranteed.
-
-```ts
-// Component.init()
-const manager = new HotkeyManager();
-this._hotkeys = manager.createGroup();
-this._hotkeys.enableRouterIntegration(this.getRouter());
-this.getRouter().initialize();
-```
-
-The group owns one scope stack entry named after the matched route. On navigation it replaces that entry in place, so scopes pushed above it (an open dialog's) stay on top until their owner releases them. When no route matches the hash, the router's `bypassed` event removes the route entry, so the not-found target does not inherit the previous route's scope. Dialog scopes still require manual `pushScope` and `release()` since they are not route-based.
-
-Calling `enableRouterIntegration()` again (e.g., on Component re-entry in FLP) silently replaces the previous router.
-
-#### FLP Component Pattern
-
-In the Fiori Launchpad, Components are destroyed and recreated on each app navigation. The `HotkeyManager` should be created in `init()` and destroyed in `exit()`, giving each app session a fresh instance with clean state.
-
-```ts
-import UIComponent from "sap/ui/core/UIComponent";
-import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-import type RegistrationGroup from "ui5/hotkeys/RegistrationGroup";
-
-export default class Component extends UIComponent {
-  private _hotkeyManager!: HotkeyManager;
-  private _hotkeys!: RegistrationGroup;
-
-  init(): void {
-    super.init();
-
-    this._hotkeyManager = new HotkeyManager();
-    this._hotkeys = this._hotkeyManager.createGroup();
-    this._hotkeys.enableRouterIntegration(this.getRouter());
-
-    this._hotkeys.register("Mod+S", () => this.save(), {
-      description: "Save",
-    });
-
-    this.getRouter().initialize();
-  }
-
-  getHotkeyManager(): HotkeyManager {
-    return this._hotkeyManager;
-  }
-
-  exit(): void {
-    this._hotkeyManager.destroy();
-  }
-}
-```
-
-> [!WARNING]
-> Never hold onto stale manager references across Component sessions. Each `init()` / `exit()` cycle creates and destroys a fresh `HotkeyManager`. Controllers should always access the manager via `this.getOwnerComponent().getHotkeyManager()` rather than caching it in module-level state.
+| Field                                                                                     | Notes                                                                     |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `id`, `hotkey`, `normalizedHotkey`, `scope`, `description`                                | Identity and registration metadata                                        |
+| `enabled`                                                                                 | Resolved to the current value (the `enabled` closure is evaluated)        |
+| `preventDefault`, `stopPropagation`, `ignoreRepeat`, `suppressInPopups`, `overrideNative` | Resolved dispatch flags. Sequences always report `overrideNative: false`. |
+| `ignoreInputs`                                                                            | `boolean \| "auto"`                                                       |
+| `conflictBehavior`                                                                        | `ConflictBehavior`                                                        |
+| `hasTarget`                                                                               | Whether a target is bound (flag only, not the DOM reference)              |
+| `sequence`                                                                                | The sequence steps (`string[]`), or `null` for single-key hotkeys         |
+| `timeout`                                                                                 | Sequence step timeout in ms, or `null` for single-key hotkeys             |
 
 ### Scope Management
 
-The scope stack determines which hotkeys are active. Global hotkeys always fire as a fallback.
+The bottom scope is always `GLOBAL_SCOPE` (`"__global__"`). If the stack contains `global → detail → confirm`, the manager checks `confirm` and then global within each matching pass. `detail` becomes eligible again when the overlay closes. A stack change clears pending sequences and ends processing of the current key.
 
 ```ts
-import { GLOBAL_SCOPE } from "ui5/hotkeys/library";
-
-// Register same key in different scopes
-manager.register("Escape", () => closeApp(), { scope: GLOBAL_SCOPE });
-manager.register("Escape", () => closeDialog(), { scope: "confirmDialog" });
-manager.register("Escape", () => exitEditMode(), { scope: "editor" });
-
-// Push a scope - it becomes the active scope
-manager.pushScope("editor");
-// Now pressing Escape calls exitEditMode()
-// Global Escape is suppressed (scoped match takes priority)
-
-// Open a dialog on top
-manager.pushScope("confirmDialog");
-// Now pressing Escape calls closeDialog()
-
-// Close the dialog
-manager.popScope("confirmDialog");
-// Back to editor - Escape calls exitEditMode() again
-
-// Reset everything to just the global scope
-manager.resetToGlobalScope();
-// Now pressing Escape calls closeApp()
+const editor = manager.pushScope("editor");
+// When editing ends, even if another scope has since opened
+editor.release();
 ```
 
-> [!NOTE]
-> **Scope fallthrough**: If the active scope has no handler for a key, the global scope handler fires.
->
-> ```ts
-> manager.register("Mod+S", () => save()); // global
-> manager.pushScope("editor");
-> // Mod+S still fires - no editor-scoped Mod+S shadows it
-> ```
+- `pushScope` rejects an empty ID, the global scope or a duplicate of the current top.
+- The returned `ScopeHandle` has `id`, `isActive` and an idempotent `release()`. It removes exactly its own entry, even under another scope.
+- `popScope(id)` removes the topmost matching entry and warns if none exists. `resetToGlobalScope()` removes all entries above global.
 
 ### Router Integration
 
-Router integration is configured on a `RegistrationGroup`, not on the manager. See [Router Integration (Group-Level)](#router-integration-group-level) for setup and examples.
+[Attach one component group](#flp-component-pattern) before the router initializes. The group replaces its own scope with the matched route name, leaving open dialogs above it. A `bypassed` event removes the route scope. Calling `enableRouterIntegration()` again replaces the previous attachment, even on the same router. `destroyAll()` detaches the listeners and releases the route scope.
+
+#### Popup Overlay Pattern
+
+Add the dialog to the view's dependents so events in the UI5 static area belong to the app. Register popup actions with `suppressInPopups: false`. Leave Escape and button activation to the dialog. Release the group and scope in `afterClose` so closing by Escape or navigation works too.
+
+```ts
+// Once, when creating the dialog
+this.getView()!.addDependent(dialog);
+dialog.attachAfterOpen(() => {
+  const manager = this.getTypedComponent().getHotkeyManager();
+  const scope = manager.pushScope("review");
+  const group = manager.createGroup();
+  group.register("Mod+S", () => this.saveReview(), {
+    scope: scope.id,
+    suppressInPopups: false,
+  });
+  dialog.attachEventOnce("afterClose", () => {
+    group.destroyAll();
+    scope.release();
+  });
+});
+```
+
+#### Nonblocking feedback
+
+`MessageToast.show()` can add a popup to `sap.m.InstanceManager`. If this blocks the next shortcut, exempt only the popups created by your own feedback call. The [demo component](../demo-app/webapp/Component.ts) stores new `sap.ui.core.Popup` entries in a `WeakSet` and uses `isPopoverBlocking` to exclude them. An unknown popover, an open dialog or a key inside a menu still counts as a popup.
 
 ### Unhandled Key Callback
 
-Get notified when a key event could have been a hotkey but wasn't handled:
+Use `setUnhandledHandler()` to diagnose an unclaimed app key. Native reservations, foreign events, composition and keys consumed before window bubble never reach this hook.
 
 ```ts
-import { UnhandledReason } from "ui5/hotkeys/library";
-
-manager.setUnhandledHandler((ctx) => {
-  if (ctx.reason === UnhandledReason.NoMatch) {
-    // No registration matched this key combo
-  }
-  if (ctx.reason === UnhandledReason.Disabled) {
-    // A registration matched but was disabled
-    console.log("Skipped:", ctx.skippedRegistration?.description);
-  }
-  if (ctx.reason === UnhandledReason.InputSuppressed) {
-    // Suppressed because focus was in a text field
+manager.setUnhandledHandler(({ reason, skippedRegistration }) => {
+  if (reason === UnhandledReason.Disabled) {
+    showDisabledHint(skippedRegistration?.description);
   }
 });
-
-// Remove the callback
-manager.setUnhandledHandler(null);
 ```
 
-Reasons: `NoMatch`, `Disabled`, `InputSuppressed`, `PopupSuppressed`, `RepeatIgnored`, `TargetMismatch`, `Suspended`.
+Pass `null` to remove the handler. Reasons include `NoMatch`, `Disabled`, `InputSuppressed`, `PopupSuppressed`, `RepeatIgnored`, `TargetMismatch` and `Suspended`. If matching evaluated `enabled`, the diagnostic uses that result. The handler receives an `UnhandledContext`.
 
-The callback receives a read-only `UnhandledContext`:
-
-| Field                 | Type                     | Description                                                                         |
-| --------------------- | ------------------------ | ----------------------------------------------------------------------------------- |
-| `event`               | `KeyboardEvent`          | The event that was not handled                                                      |
-| `reason`              | `UnhandledReason`        | Why it was not handled                                                              |
-| `activeScope`         | `string`                 | The top of the scope stack when the event arrived                                   |
-| `isInput`             | `boolean`                | Whether the event target was an editable field                                      |
-| `isPopupOpen`         | `boolean`                | Whether a UI5 dialog or popover was open                                            |
-| `skippedRegistration` | `HotkeyRegistrationInfo` | The registration that matched but was skipped; absent for `NoMatch` and `Suspended` |
+| Field                 | Type                     | Description                                                |
+| --------------------- | ------------------------ | ---------------------------------------------------------- |
+| `event`               | `KeyboardEvent`          | The event that was not handled                             |
+| `reason`              | `UnhandledReason`        | Why it was not handled                                     |
+| `activeScope`         | `string`                 | The top of the scope stack when the event arrived          |
+| `isInput`             | `boolean`                | Whether the event target was an editable field             |
+| `isPopupOpen`         | `boolean`                | Whether a UI5 dialog or popover was open                   |
+| `skippedRegistration` | `HotkeyRegistrationInfo` | Skipped registration, absent for `NoMatch` and `Suspended` |
 
 ### Target Elements
 
-Bind a hotkey to a specific DOM element instead of the entire document:
+Use a callback to resolve a UI5 control after each re-render. Returning `null` skips that binding. Passing `target: null` in the options removes targeting altogether.
 
 ```ts
-// Static element or lazy callback (recommended for UI5 controls whose DOM re-renders)
-manager.register("Mod+S", () => savePanel(), {
-  target: () => this.byId("editorPanel")?.getDomRef() ?? null,
+manager.register("Mod+S", () => this.savePanel(), {
   scope: "editor",
-  description: "Save panel content",
+  target: () => this.byId("editorPanel")?.getDomRef() ?? null,
 });
-
-// This hotkey only fires when the event's composedPath() includes the target element.
-// Matching is scope-first (active scope before global) and innermost-wins along
-// composedPath() across both static and callback targets.
-// Non-Element values passed at runtime (e.g. document) degrade to untargeted.
-// A target-scoped match with stopPropagation: true (the default) prevents
-// document-level handlers for the same key from firing.
-// Scopes still apply - both target and scope must match.
 ```
 
-> **Focus fallback (Escape only):**
->
-> Some browsers and UI5 rendering transitions
-> move focus to a generic root node (body, UIArea container) before dispatching
-> the `keydown` event. For `Escape`, the manager reconstructs the composed path
-> from the most recently focused element so that target-scoped registrations
-> still fire. This fallback is one-shot (consumed after a single dispatch) and
-> expires after 1200 ms. Other keys are not affected by this behavior.
+Within each phase, the manager checks targeted bindings before untargeted ones. Each pass checks the active scope before global. Within one scope the innermost matching element on the event path wins. A targeted handler with `stopPropagation: false` can also allow an untargeted action.
+
+If Escape lands on the document body or a UIArea after focus moves, the manager can reuse a connected target for up to 1,200 ms. A related blur permits one fallback even after a long editing session. Use `addGenericRootId` and `removeGenericRootId` for custom page roots.
 
 ### Suspend Guard
 
-Temporarily suspend all hotkey and sequence dispatch (e.g., during onboarding overlays or guided tours):
+`suspendDispatch(reason?)` clears pending sequences and pauses chords and sequences until every guard is released. Recording, key tracking and native shortcuts continue. `guard.isActive` reports whether a guard is held. Releasing it twice is safe.
+
+### Asynchronous actions
+
+Handlers start synchronously. The manager applies browser cancellation immediately and logs thrown errors and rejected promises through `sap/base/Log`. It never waits for a promise before handling the next key. Keep `enabled`, `ownsEvent`, `target` and `isPopoverBlocking` synchronous. A promise cannot enable a binding, establish ownership, select a target or exempt a popover.
+
+Use `enabled` to disable just one pending action. If an operation needs to pause all app shortcuts, release the guard in `finally`. Tie the request to its owner's lifetime.
 
 ```ts
-// Acquire a guard - dispatch is suspended while any guard is active
-const guard = manager.suspendDispatch("onboarding-overlay");
+// In the controller
+private readonly requests = new AbortController();
 
-// Key state tracking continues normally.
-// Browser defaults are NOT suppressed (no preventDefault).
-// Unhandled callback fires with reason "suspended".
-// A key swallowed while suspended resets any pending sequence.
-// A guard taken inside a hotkey callback already blocks the sequence
-// step of the keydown that ran that callback.
+async refresh(): Promise<void> {
+  const { signal } = this.requests;
+  const guard = this.getTypedComponent().getHotkeyManager().suspendDispatch("refresh");
+  try {
+    const response = await fetch("api/items", { signal });
+    if (!response.ok) throw new Error(response.statusText);
+    const items = await response.json();
+    if (!signal.aborted) this.showItems(items);
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  } finally {
+    guard.release();
+  }
+}
 
-// Inspect or release the guard
-guard.isActive; // true while held, false once released
-guard.release(); // idempotent - safe to call multiple times
-
-// Nested guards: all must be released before dispatch resumes
-const g1 = manager.suspendDispatch("outer");
-const g2 = manager.suspendDispatch("inner");
-g1.release(); // still suspended - g2 active
-g2.release(); // dispatch resumes
+override onExit(): void {
+  this.requests.abort();
+  this.group.destroyAll();
+}
 ```
+
+Register with `this.group.register("F5", () => this.refresh())` so the promise reaches the manager. Destroying a manager aborts its own DOM listeners. Application code owns any in-flight requests.
 
 ## Sequences
 
-Multi-key sequences like Vim-style `G` then `E` for "go to editor". Sequences use the same `register()` API as single hotkeys: pass a space-separated string instead of a single key:
+Separate chords with spaces. `G I` means G followed by I. A held key never starts or advances a sequence.
 
 ```ts
-import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-
-const manager = new HotkeyManager();
-
-// Register a 2-key sequence (space-separated)
-manager.register(
-  "G E",
-  (event) => {
-    router.navTo("editor");
-  },
-  { description: "Go to editor", timeout: 1000 },
-);
-
-// Modifier sequences work too
-manager.register(
-  "Ctrl+K Ctrl+S",
-  (event) => {
-    saveAll();
-  },
-  { description: "Save all (VS Code style)" },
-);
-
-// Per-registration progress callback - dies with the registration
-manager.register(
-  "G I",
-  (event) => {
-    router.navTo("inbox");
-  },
-  {
-    description: "Go to inbox",
-    onPending: (info) => {
-      statusBar.setText(`Sequence: ${info.completedSteps}/${info.totalSteps}  - next: ${info.nextKey}`);
-    },
-  },
-);
+group.register("G I", () => router.navTo("inbox"), {
+  description: "Go to inbox",
+  timeout: 1000,
+  onPending: ({ nextKey }) => showHint(nextKey),
+});
 ```
 
-**Options**: `description`, `timeout` (default 1000ms; must be a finite number > 0, otherwise `register()` and `setOptions()` throw), `scope`, `enabled`, `ignoreInputs` (default `"auto"`, suppresses single-key steps in text fields, but allows Ctrl/Meta combos and Escape), `preventDefault` and `stopPropagation` (both default `true`, applied to the event that completes the sequence), `suppressInPopups` (suppress when a UI5 dialog/popover is open), `onPending` (per-registration progress callback, called after each matched intermediate key with `sequence` (the steps), `completedSteps`, `totalSteps` and `nextKey`).
+- A step must arrive **before** its deadline. The default interval is 1,000 ms. Use a finite, positive `timeout`.
+- `scope`, `enabled`, `ignoreInputs` and `suppressInPopups` apply to every step. Only the completing key uses `preventDefault` and `stopPropagation`. When multiple sequences complete together, the active scope wins over global.
+- `onPending` reports `sequence`, `completedSteps`, `totalSteps` and `nextKey` after each intermediate match. Use `setOptions({ onPending: null })` to stop notifications.
+- `setOptions` also accepts `description`, `timeout`, `enabled`, `ignoreInputs`, `suppressInPopups`, `preventDefault` and `stopPropagation`. Disabling a sequence clears its progress.
+- `overrideNative: true` throws. `target`, `ignoreRepeat` and `conflictBehavior` have no effect on sequences. Registering a target logs a warning.
 
-The remaining registration options do not apply to sequences. `target` is rejected with a warning at registration time and silently ignored by `setOptions()`. `conflictBehavior` is not evaluated at all, so a duplicate sequence registers without a warning and only one of the two ever fires - a completed sequence dispatches a single winner, preferring the active scope over the global one. `ignoreRepeat` is fixed at `true`, since a held key never starts or advances a sequence. In `getRegistrations()` a sequence therefore always reports `hasTarget: false`, `ignoreRepeat: true`, and `conflictBehavior: "warn"` regardless of what was passed.
-
-> [!NOTE]
-> `scope` must be a non-empty string when provided.
-> Uses HotkeyManager's scope stack: sequences respect the active scope.
+See [sequence matching](../../docs/hotkeys/SEQUENCES.md) for shared prefixes, overlap and cancellation.
 
 ## KeyStateTracker
 
-Track which keys are currently held down (useful for "hold Shift to multi-select" patterns):
+Use `manager.getKeyStateTracker()` to inspect held keys. The manager owns the tracker. Clear a controller's change callback when the controller exits.
 
 ```ts
-import type { KeyStateTrackerApi } from "ui5/hotkeys/types";
-
-const tracker: KeyStateTrackerApi = manager.getKeyStateTracker();
-
-// Check if a key is held
-if (tracker.isKeyHeld("Shift")) {
-  // Multi-select mode
-}
-
-// Get all held keys
-const held = tracker.getHeldKeys(); // ["Shift", "a"]
-
-// React to changes
-tracker.setChangeCallback((keys) => {
-  console.log("Currently held:", keys);
-});
-
-// Clean up (remove callback - tracker lifecycle is owned by the manager)
-tracker.setChangeCallback(null);
+const tracker = manager.getKeyStateTracker();
+tracker.setChangeCallback((keys) => model.setProperty("/heldKeys", keys));
+const extendSelection = tracker.isKeyHeld("Shift");
 ```
 
-The tracker is owned by the manager's internal `EventDispatcher` and shares the manager's lifecycle: it is created and destroyed automatically. Access it via `manager.getKeyStateTracker()`. The `KeyStateTracker` class is exported for type declarations but its constructor is internal.
-
-> [!NOTE]
-> Includes a **macOS stuck-key fix**: when a modifier is released, all non-modifier keys are cleared. This prevents ghost keys when macOS swallows keyup events (e.g., Cmd+Tab).
-
-Held keys are cleared when the window loses focus and when the page becomes hidden. Modifiers are also reconciled against each trusted key event's flags, so a modifier whose keyup was lost (OS shortcut, focus change) is dropped on the next key event. The change callback fires at most once per key event.
+`getHeldKeys()` returns the current keys. The tracker clears held keys on blur, page hiding and deactivation. It reconciles modifier flags on trusted events. On macOS, releasing a modifier clears non-modifiers whose keyup may have been lost. The callback runs at most once per key event. Use `setChangeCallback(null)` to detach it.
 
 ## HotkeyRecorder
 
-Capture a keyboard shortcut from user input, for "press a key to set shortcut" settings UIs:
+Create one recorder for the settings view. Call `start()` for each shortcut. To record Enter or Space, first move focus from the Record button to a non-editable recording area that leaves those keys free.
 
 ```ts
-import type HotkeyRecorder from "ui5/hotkeys/HotkeyRecorder";
-
 const recorder = manager.createRecorder({
-  onRecord: (hotkey) => {
-    // hotkey = "Control+Shift+S" or "" (cleared via Backspace)
-    model.setProperty("/shortcut", hotkey);
-  },
-  onCancel: () => {
-    // User pressed Escape
-  },
+  onRecord: (hotkey) => model.setProperty("/shortcut", hotkey),
+  onCancel: () => showHint("Recording cancelled"),
 });
-
-// Start listening (sets the recorder as the manager's interceptor)
-recorder.start();
-// recorder.isRecording === true
-
-// The recorder auto-stops after capturing one hotkey.
-// Special behavior:
-//   Escape (unmodified)        → cancel (calls onCancel); modified Escape (e.g. Ctrl+Escape) records
-//   Backspace/Del (unmodified) → clear (calls onRecord(""))
-//   Modifier-only / IME / Dead / AltGr → ignored (waits for an action key)
-//   Any other combo            → records and auto-stops
-
-// Manual stop (no callbacks fired)
-recorder.stop();
-
-// Stop and fire onCancel (no-op if not currently recording)
-recorder.cancel();
-
-// Clean up when done
-recorder.destroy();
-// recorder.isDestroyed === true
 ```
 
-> [!IMPORTANT]
-> While recording, **all keyboard input is blocked** (`preventDefault` + `stopImmediatePropagation`). Keep the recording window short. Each key the recorder consumes also resets any pending sequence.
+| Input                                                                          | Result                                                                           |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Fresh, unclaimed chord, including modified Escape                              | Stops and calls `onRecord(hotkey)`. Held repeats cannot trigger the new binding. |
+| Enter or Space on a button, or an arrow key in a toolbar                       | The focused control keeps the key. Recording continues.                          |
+| Unmodified Backspace or Delete                                                 | Stops and calls `onRecord("")`.                                                  |
+| Escape, Tab or Shift+Tab                                                       | Cancels and leaves the native action available.                                  |
+| Typing in another field, composition, modifiers, repeats or reserved shortcuts | No binding is recorded.                                                          |
 
-> [!TIP]
-> Not a singleton: create one per settings row via `manager.createRecorder()`. The `HotkeyRecorder` class is exported for type declarations but its constructor is internal.
+Only one recorder can listen per manager. Starting another replaces it. Leaving the app, blurring the window or deactivating cancels the session. Use `isRecording` to check the session, `stop()` for a silent stop and `cancel()` to call `onCancel`. Call `destroy()` on view exit. A destroyed recorder reports `isDestroyed` and cannot restart.
+
+Use `recordTab: true` only on a dedicated capture control with another way to exit. This permits recording an unclaimed Tab or Shift+Tab outside editable fields. The resulting binding still respects native focus navigation. See the [detail controller](../demo-app/webapp/controller/Detail.controller.ts).
 
 ## Validation
 
-> [!NOTE]
-> `ui5/hotkeys/validate` is importable but not part of the stable API (see [API Stability](#api-stability)), and neither are the `parse`, `match` and `platform` modules under [Utility Functions](#utility-functions). They carry no compatibility guarantee; `ui5/hotkeys/format` is the stable exception.
-
-Validate hotkey strings for correctness and check for conflicts with browser or SAP shortcuts:
+Use `validateHotkey` to check a chord or a space-separated sequence before saving a user preference. The result includes `valid`, `normalizedHotkey` on success, `warnings` and `errors`. The [validation module](#api-stability) also exports `checkHotkey` for a boolean result and `assertValidHotkey` to normalize or throw.
 
 ```ts
-import { validateHotkey, assertValidHotkey, checkHotkey } from "ui5/hotkeys/validate";
+import { validateHotkey } from "ui5/hotkeys/validate";
 import { Platform } from "ui5/hotkeys/library";
 
-// Full validation with warnings
-const result = validateHotkey("Ctrl+S", Platform.Windows);
-// result.valid === true
-// result.normalizedHotkey === "Control+S"
-// result.warnings === ["Conflicts with SAP shortcut: Save (Fiori) (Control+S)"]
-// result.errors === []
-
-const result2 = validateHotkey("F5", Platform.Windows);
-// result2.warnings includes browser reload conflict
-
-// Quick boolean check
-checkHotkey("Ctrl+Shift+K"); // true
-checkHotkey(""); // false
-
-// Assert or throw
-const normalized = assertValidHotkey("Mod+S"); // returns "Control+S" (on Windows)
-assertValidHotkey(""); // throws Error
+const result = validateHotkey("Mod+S", Platform.Windows);
+// Valid, normalized to "Control+S", with a Fiori Save conflict warning.
 ```
 
-The result object is typed as `HotkeyValidationResult`, exported from the same module.
+`register()` logs browser and SAP conflict warnings for single chords. A warning about a common action such as Save does not prohibit registration. The [native priority rules](#native-shortcut-priority) decide whether an app may handle a particular event. Sequence registration parses each step without running the single-chord warning checks.
 
-**Browser blocklist** (24 entries): Ctrl+L, Ctrl+N, Ctrl+T, Ctrl+W, F5, F11, F12, Tab, etc.
-
-**SAP blocklist** (15 entries): Ctrl+S (Save), Ctrl+E (Edit), Ctrl+D (Delete), F6, etc.
-
-> [!TIP]
-> Validation warnings are also automatically logged when calling `manager.register()` with a single hotkey; sequence registrations are not validated.
-
-**Common validation messages for invalid hotkey strings** (the strings returned in `validateHotkey().errors`):
+Use `validateHotkey("G I")` to check each step explicitly.
 
 | Input          | `validateHotkey().errors`                                         |
 | -------------- | ----------------------------------------------------------------- |
@@ -875,9 +593,7 @@ The result object is typed as `HotkeyValidationResult`, exported from the same m
 | `"Ctrl+Shift"` | `Invalid hotkey "Ctrl+Shift": no non-modifier key found`          |
 | `"Ctrl+S+X"`   | `Invalid hotkey "Ctrl+S+X": unexpected segment "X" after key "S"` |
 
-`assertValidHotkey` throws `Invalid hotkey "<input>": <errors joined by "; ">`; e.g. `assertValidHotkey("")` throws `Invalid hotkey "": Hotkey string must not be empty`.
-
-Key names outside the exported `KNOWN_KEYS` set (e.g. `"Ctrl+Foo"`) produce a validation warning but do not throw; they are allowed for forward compatibility.
+An unknown key such as `"Ctrl+Foo"` produces a warning. A missing key or an extra segment is an error.
 
 ## Utility Functions
 
@@ -928,11 +644,9 @@ import { matchesKeyboardEvent } from "ui5/hotkeys/match";
 import { parseHotkey } from "ui5/hotkeys/parse";
 
 const parsed = parseHotkey("Ctrl+S");
-document.addEventListener("keydown", (event) => {
-  if (matchesKeyboardEvent(event, parsed)) {
-    // This event matches Ctrl+S
-  }
-});
+function isSave(event: KeyboardEvent): boolean {
+  return matchesKeyboardEvent(event, parsed);
+}
 ```
 
 ### Platform Detection
@@ -950,117 +664,51 @@ resolveModifier("Shift"); // "Shift" (non-Mod modifiers pass through)
 
 ## Library Enums & Constants
 
-The library registers proper UI5 enums via `DataType.registerEnum()`:
-
-```ts
-import { ConflictBehavior, UnhandledReason, Platform, GLOBAL_SCOPE } from "ui5/hotkeys/library";
-
-// ConflictBehavior - strategy for duplicate registrations
-ConflictBehavior.Warn; // "warn" - log warning, allow both (default)
-ConflictBehavior.Error; // "error" - throw, prevent new registration
-ConflictBehavior.Replace; // "replace" - unregister existing, register new
-ConflictBehavior.Allow; // "allow" - allow silently, no feedback
-
-// UnhandledReason - why a key event was not handled
-UnhandledReason.NoMatch; // "no_match"
-UnhandledReason.TargetMismatch; // "target_mismatch" - key matched but target element was not in composedPath
-UnhandledReason.Disabled; // "disabled"
-UnhandledReason.InputSuppressed; // "input_suppressed"
-UnhandledReason.PopupSuppressed; // "popup_suppressed"
-UnhandledReason.RepeatIgnored; // "repeat_ignored"
-UnhandledReason.Suspended; // "suspended" - dispatch was suspended via suspendDispatch()
-
-// Platform - detected platform
-Platform.Mac; // "mac"
-Platform.Windows; // "windows"
-Platform.Linux; // "linux"
-
-// GLOBAL_SCOPE - the default scope constant (instead of hardcoding "__global__")
-GLOBAL_SCOPE; // "__global__"
-```
-
-The enums are TypeScript string enums registered with UI5 via `DataType.registerEnum`, so their members compare as plain string literals at runtime.
+Import `ConflictBehavior`, `UnhandledReason`, `Platform` and `GLOBAL_SCOPE` from `ui5/hotkeys/library`. UI5 registers the three string enums via `DataType.registerEnum`. Platforms are `Mac`, `Windows` and `Linux`.
 
 ### ConflictBehavior Examples
 
+Conflicts are checked by normalized chord, scope and static target, including an untargeted binding. Target callbacks resolve at dispatch time, so registration skips the conflict check for them. The policy also applies when moving a chord to another target.
+
+| Policy           | On a duplicate                                           |
+| ---------------- | -------------------------------------------------------- |
+| `Warn` (default) | Keep both and log a warning.                             |
+| `Error`          | Throw before changing the existing binding.              |
+| `Replace`        | Unregister all conflicts, including their group handles. |
+| `Allow`          | Keep both silently.                                      |
+
 ```ts
-// Default: warn but keep both registered. Only the first (in registration
-// order) fires; the duplicate is shadowed unless the first is removed or disabled.
-manager.register("Mod+S", saveHandler);
-manager.register("Mod+S", otherHandler); // logs warning, saveHandler keeps priority
-
-// Strict: throw on conflict (prevents accidental duplicates)
-manager.register("Mod+S", saveHandler, { conflictBehavior: ConflictBehavior.Error });
-manager.register("Mod+S", otherHandler, { conflictBehavior: ConflictBehavior.Error });
-// → throws Error('Hotkey "Control+S" is already registered in scope "__global__" (id: hk_N).')
-
-// Replace: new registration replaces existing (useful for overriding defaults)
-manager.register("Mod+S", saveHandler);
-manager.register("Mod+S", betterSaveHandler, { conflictBehavior: ConflictBehavior.Replace });
-// saveHandler is unregistered, only betterSaveHandler remains
-
-// Allow: silently allow duplicates (no warning logged)
-manager.register("Mod+S", handlerA, { conflictBehavior: ConflictBehavior.Allow });
-manager.register("Mod+S", handlerB, { conflictBehavior: ConflictBehavior.Allow });
-// Both stay registered, no console output; only handlerA fires (first wins)
+const original = manager.register("Mod+S", save);
+manager.register("Mod+S", saveDraft, { conflictBehavior: ConflictBehavior.Replace });
+// original.isActive is now false.
 ```
+
+When both remain, the manager checks `overrideNative: true` bindings before ordinary bindings. Within each pass, the first eligible registration wins. `Replace` only affects this manager's bindings. It cannot change [native priority](#native-shortcut-priority).
 
 ## Type-safe Hotkey Strings
 
-The `Hotkey` type provides IDE autocomplete for known key combinations while still accepting any string:
-
-```ts
-import type { Hotkey } from "ui5/hotkeys/types";
-
-// IDE suggests: "Escape", "Enter", "Ctrl+S", "Mod+Shift+K", "F5", etc.
-const key: Hotkey = "Mod+S";
-
-// Arbitrary strings still work (escape hatch via `string & {}`)
-const custom: Hotkey = "Ctrl+Shift+Alt+F13";
-```
-
-Supported key categories: Letters (A-Z), Digits (0-9), Function keys (F1-F24), Special keys (Escape, Enter, Space, Tab, Backspace, Delete, arrows, etc.), Punctuation (+, -, =, etc.).
-
-Supported modifier prefixes (parsed case-insensitively at runtime): `Ctrl`, `Control`, `Shift`, `Alt`, `Meta`, `Mod`, `Cmd`, `Command`, `Option`.
+Use `Hotkey` from `ui5/hotkeys/types` for editor suggestions. It also accepts arbitrary strings, so [validate user input](#validation) at runtime.
 
 ## Further Reading
 
-- [Architecture & Internals](../../docs/hotkeys/ARCHITECTURE.md): two-pass matching, scope stack, listener design, and [alternatives comparison](../../docs/hotkeys/ARCHITECTURE.md#design-context--alternatives)
-- [Multi-key Sequence Design](../../docs/hotkeys/SEQUENCES.md): how the sequence system works
-- [UI5 Event Handling Deep Dive](../../docs/shared/UI5-EVENT-HANDLING-DEEP-DIVE.md): how UI5 processes keyboard events
-- [Glossary](../../docs/GLOSSARY.md): shared terminology (IME, RAII guards, scopes, `composedPath()`)
+- [Architecture and matching order](../../docs/hotkeys/ARCHITECTURE.md)
+- [UI5 keyboard events](../../docs/shared/UI5-EVENT-HANDLING-DEEP-DIVE.md)
+- [Glossary](../../docs/GLOSSARY.md)
 
 ## Troubleshooting
 
-**Hotkey doesn't fire:**
-
-1. Check if the correct scope is active: use `manager.getActiveScope()`
-2. Use `setUnhandledHandler()` to see why keys are not matching (disabled, input suppressed, popup suppressed, etc.)
-3. If focus is in a text field, single-key hotkeys are suppressed by default (`ignoreInputs: "auto"`). Use `Ctrl`/`Mod` combos or set `ignoreInputs: false`
-4. Check if the registration is disabled: `handle.setOptions({ enabled: true })`
-5. Check for popup suppression: `suppressInPopups` defaults to `true`, blocking hotkeys when a dialog is open. Set `suppressInPopups: false` to allow a hotkey through popups
-
-**Hotkey fires the wrong handler:**
-
-- The active scope's handler always wins over global. Use `getRegistrations()` to inspect all active registrations and their scopes
-- With router integration, the scope matches the route name. Check that your route names match your scope strings
-
-**Hotkeys stopped firing unexpectedly:**
-
-- Check if dispatch is suspended: `manager.isDispatchSuspended()`. A suspend guard may not have been released
-- Check if a recorder is active: while recording, all hotkey dispatch is blocked
-
-**AltGr characters trigger hotkeys on Windows:**
-
-- The AltGr guard is automatic on Windows. If it's not working, ensure the library detected `Platform.Windows` (check `manager.getPlatform()`)
-
-**`enabled()` guard function seems broken:**
-
-- If `enabled()` throws an error, the registration is silently treated as disabled. Check the browser console for `Log.warning` messages from `ui5.hotkeys.HotkeyManager`.
+| Symptom                            | Check                                                                                                                                        |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nothing fires in FLP               | Check `component` or `ownsEvent`, `manager.isActive()` and the foreground application. Check the [reserved keys](#native-shortcut-priority). |
+| Keys stop working after navigation | Check `getActiveScope()` against the route name. Inspect open popups, `isDispatchSuspended()` and any recording session.                     |
+| A key works outside a field only   | Check [native editing keys](#native-shortcut-priority) first, then `ignoreInputs` and the [unhandled reason](#unhandled-key-callback).       |
+| The wrong handler fires            | Inspect `getRegistrations()` for overrides, [target order](#target-elements) and duplicate registrations.                                    |
+| An enabled action is skipped       | Check `sap/base/Log` for predicate errors. Read async state into a model before the key arrives.                                             |
+| AltGr triggers a shortcut          | Verify `manager.getPlatform()` on Windows and check whether the keyboard reports `AltGraph` or right Alt.                                    |
 
 ## Compared to `sap.ui.core.CommandExecution`
 
-UI5 ships its own shortcut mechanism, and for a shortcut that belongs to one view and one action control it is the standard choice: nothing extra to install, and the key is declared next to the app's other metadata. `sap.ui.core.CommandExecution` (public, since 1.70) is the entry point; the `sap/ui/core/Shortcut` and `sap/ui/core/util/ShortcutHelper` modules behind it are marked private. A command is declared in the owner component's manifest, an execution goes into a control's `dependents` aggregation, and action controls are wired to it with the `cmd:` handler prefix.
+For an action on one focused view, prefer [`sap.ui.core.CommandExecution`](https://ui5.sap.com/#/api/sap.ui.core.CommandExecution). Declare the command in the component manifest, add the execution as a dependent of the scope control and connect the button with `cmd:`. The underlying `Shortcut` and `ShortcutHelper` modules are private.
 
 ```json
 {
@@ -1085,53 +733,42 @@ UI5 ships its own shortcut mechanism, and for a shortcut that belongs to one vie
 
 ### How it dispatches
 
-Read from the OpenUI5 1.136.18 sources:
+In OpenUI5 1.136.18, `CommandExecution` installs a keydown delegate on the scope control. [Focus must be inside it](https://github.com/UI5/openui5/issues/2788). Lookup walks the parent chain. An invisible command lets an ancestor handle the event, while a disabled command blocks fallback. A busy or blocked scope and an event already marked by a control also affect dispatch.
 
-- `CommandExecution.setParent()` calls `Shortcut.register(parent, ...)`, which adds an event delegate to the parent control. The keydown reaches the handler through that control's DOM, so a shortcut fires while focus is inside the scope control. Focus-free shortcuts are out of scope by design ([openui5#2788](https://github.com/UI5/openui5/issues/2788), closed as won't fix).
-- Scoping is the control tree. `CommandExecution.find()` walks `getDependents()` up the parent chain: `visible="false"` passes the key on to the ancestor, `enabled="false"` swallows it.
-- A shortcut is inactive while the scope control is busy or blocked, and skipped when a control already marked the event (`oEvent.isMarked()`).
-- Handlers run asynchronously. `Shortcut.register` wraps every callback in a focus round-trip: a `#sap-ui-shortcut-focus` span is appended to the static area and focused to force a blur (which commits a pending input value and fires `fieldGroupChange`), the previous focus is restored, and the callback runs after two nested `setTimeout`s. `preventDefault()`, `setMarked()` and `stopPropagation()` are applied before that.
+UI5 cancels the matched key, moves focus into the static area, restores the previous focus and then invokes the action. That delay gives an input time to commit a change and UI5 a chance to trigger `validateFieldGroup`. A manager callback starts during keydown. See [saving an edit](#saving-an-edit) before switching a form shortcut.
 
 ### Feature grid
 
-| Aspect                              | `CommandExecution`                                                                                           | ui5-lib-hotkeys                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------ |
-| Focus requirement                   | Focus must be inside the scope control                                                                       | None (`window` capture-phase listener)                 |
-| Scoping model                       | `dependents` + parent chain traversal                                                                        | Named LIFO scope stack + two-pass matching             |
-| Registration                        | Manifest only; `command` applies initially and cannot be changed                                             | Runtime `register()`, live `handle.setOptions()`       |
-| Owner component                     | Required (the command is read from its manifest)                                                             | Not required                                           |
-| Key vocabulary                      | `Ctrl`/`Shift`/`Alt` + a fixed key list ending at `F12`                                                      | Adds `Mod`/`Meta`/`Cmd`/`Option`, `F1`-`F24`           |
-| Cross-platform modifier             | `Ctrl` maps to `Cmd` on macOS                                                                                | Explicit `Mod`, with `Ctrl` and `Meta` still literal   |
-| Sequences                           | Not supported                                                                                                | `"G E"` with configurable timeout                      |
-| Handler timing                      | Async, after a blur/refocus round-trip through the static area                                               | Synchronous inside the keydown handler                 |
-| `preventDefault`                    | Always applied                                                                                               | Per registration (`preventDefault`, `stopPropagation`) |
-| Duplicate shortcut                  | Throws on the same scope control                                                                             | `ConflictBehavior`: warn, error, replace, allow        |
-| Reserved combinations               | Throws; ~20-entry blocklist (`Ctrl+L`, `Ctrl+T`, `F6`, `F11`, `F12`, `Tab`, ...) plus `Shift` with `.,-+=*/` | Warns; `BROWSER_SHORTCUTS` / `SAP_SHORTCUTS` lists     |
-| Text-field suppression              | Arrow keys inside `input`/`textarea` only                                                                    | `ignoreInputs: "auto" \| boolean`                      |
-| Dialog awareness                    | None                                                                                                         | `suppressInPopups` via lazy `sap.m.InstanceManager`    |
-| Key repeat                          | No guard                                                                                                     | `ignoreRepeat: true` by default                        |
-| Router integration                  | None                                                                                                         | `enableRouterIntegration()`                            |
-| AltGr guard                         | Yes                                                                                                          | Yes                                                    |
-| Shortcut hint / `aria-keyshortcuts` | Automatic on `sap.m.Button`, `SplitButton`, `ListItemBase`                                                   | None; `formatForDisplay()` returns the label only      |
-| Flexibility customizing             | Commands are mergeable via `sap.ui.commands` customizing                                                     | None                                                   |
+| Aspect                        | `CommandExecution`                                             | ui5-lib-hotkeys                                                                           |
+| ----------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Focus requirement             | Focus must be inside the scope control                         | App-owned events in FLP. Standalone supports focus-free keys.                             |
+| Scoping model                 | `dependents` + parent chain traversal                          | Named LIFO scope stack + two-pass matching                                                |
+| Registration                  | Manifest command and dependent execution                       | Runtime `register()`, live `handle.setOptions()`                                          |
+| Owner component               | Required for manifest commands                                 | FLP requires `component` or `ownsEvent`                                                   |
+| Key vocabulary                | `Ctrl`/`Shift`/`Alt` + a fixed key list ending at `F12`        | Adds `Mod`/`Meta`/`Cmd`/`Option`, `F1`-`F24`                                              |
+| Cross-platform modifier       | `Ctrl` maps to `Cmd` on macOS                                  | Explicit `Mod`, with `Ctrl` and `Meta` still literal                                      |
+| Sequences                     | Not supported                                                  | `"G E"` with configurable timeout                                                         |
+| Handler timing                | Async, after a blur/refocus round-trip through the static area | Synchronous inside the keydown handler                                                    |
+| `preventDefault`              | Always applied                                                 | Per registration (`preventDefault`, `stopPropagation`)                                    |
+| Duplicate shortcut            | Throws on the same scope control                               | `Warn`, `Error`, `Replace` or `Allow`                                                     |
+| Reserved combinations         | Rejects combinations reserved by UI5 or the browser            | Defers to native handlers and reserved keys by default. Also reports validation warnings. |
+| Text-field suppression        | Arrow keys inside `input`/`textarea` only                      | `ignoreInputs: "auto" \| boolean`                                                         |
+| Dialog awareness              | None                                                           | `suppressInPopups` via lazy `sap.m.InstanceManager`                                       |
+| Key repeat                    | No guard                                                       | `ignoreRepeat: true` by default                                                           |
+| Router integration            | None                                                           | `enableRouterIntegration()`                                                               |
+| AltGr guard                   | Yes                                                            | Yes                                                                                       |
+| Hints and `aria-keyshortcuts` | Supported on `sap.m.Button`, `SplitButton` and `ListItemBase`  | App provides hints and accessibility metadata. `formatForDisplay()` supplies a label.     |
+| Flexibility customizing       | Commands are mergeable via `sap.ui.commands` customizing       | None                                                                                      |
 
 ### Choosing between the two
 
-Use `CommandExecution` when:
+Use `CommandExecution` for a view action with a native hint or a key that app variants should customize. Bind the execution and the button to the same enabled state. Use the manager for runtime bindings, sequences, route scopes or app-wide actions spanning controls.
 
-- the shortcut belongs to one view and one action control, and focus is inside that view when it is pressed;
-- the shortcut should be discoverable without extra work: `ShortcutHintsMixin` gives `cmd:`-wired `sap.m.Button`, `SplitButton` and `ListItemBase` an `aria-keyshortcuts` attribute and an on-focus hint popup. This library has no equivalent, so the hint has to be rendered from `formatForDisplay()`;
-- the command should stay adaptable: `Component.getCommand()` merges `sap.ui.commands` flexibility customizing over the manifest, so an app variant can re-key it without code changes. The `$cmd` model that lets a button follow the execution's `enabled` state is documented as restricted to `sap.suite.ui.generic`, so app code binds both sides itself.
-
-Use this library when a requirement has no native counterpart: keys that fire regardless of focus, registration at runtime, sequences, dialog- or route-aware scoping, or per-registration control over `preventDefault`.
-
-Both can coexist in one app, with one ordering caveat: this library listens on `window` in the capture phase, so a matching registration with the default `stopPropagation: true` prevents a `CommandExecution` on the same key from seeing the event at all.
-
-A limitation applies to both: `Shortcut`'s own documentation states that no key combination is guaranteed to work across every browser, OS, keyboard layout and locale, and that bug reports about specific combinations will not be handled. Validate the combinations you ship either way (see [Validation](#validation)).
+Both can coexist. By default a matching command handles the event before the app shortcut. The explicit [override](#native-shortcut-priority) reverses priority for one chord. Test the chosen shortcuts with the browsers, operating systems and layouts you support.
 
 ## When NOT to Use This Library
 
-Use UI5's built-in keyboard handling instead when:
+Use the native interaction for these cases.
 
 | Scenario                                 | Use                                                             |
 | ---------------------------------------- | --------------------------------------------------------------- |

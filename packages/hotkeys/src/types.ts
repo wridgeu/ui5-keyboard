@@ -1,4 +1,5 @@
-import type { ConflictBehavior, UnhandledReason } from "./library";
+import type UIComponent from "sap/ui/core/UIComponent";
+import type { ConflictBehavior, Platform, UnhandledReason } from "./library";
 
 /**
  * The four canonical modifier keys as reported by KeyboardEvent properties.
@@ -148,6 +149,29 @@ export interface HotkeyCallbackDetails {
  */
 export type HotkeyCallback = (event: KeyboardEvent, details: HotkeyCallbackDetails) => void;
 
+/** Component and host policies for one manager. */
+export interface HotkeyManagerOptions {
+  /** Override platform detection for Mod and keyboard layout handling. */
+  platform?: Platform;
+  /**
+   * Only handle keys in this component's current root or its owned UI5 controls
+   * (including static-area content). In FLP either component or ownsEvent
+   * is required. A standalone root can also accept unfocused page keys.
+   * In FLP, document-body keys need a visible foreground owner.
+   */
+  component?: UIComponent;
+  /**
+   * Custom ownership test for keyboard and focus events. Replaces component detection.
+   * Return true only for the app's own events, including any owned overlays.
+   */
+  ownsEvent?: (event: Event) => boolean;
+  /**
+   * Return false for a known nonblocking sap.m.InstanceManager popover entry.
+   * Dialogs always count as open. Unknown entries should remain blocking.
+   */
+  isPopoverBlocking?: (popover: object) => boolean;
+}
+
 /**
  * Options for registering a hotkey.
  *
@@ -155,10 +179,18 @@ export type HotkeyCallback = (event: KeyboardEvent, details: HotkeyCallbackDetai
  */
 export interface HotkeyOptions {
   /**
+   * Give this single chord priority over FLP, UI5 commands and focused controls.
+   * Matches during window capture. Keep stopPropagation enabled to block the native
+   * action. App ownership, suspension, input and popup filters still apply.
+   * Fixed at registration time. Unsupported for sequences.
+   * @default false
+   */
+  overrideNative?: boolean;
+  /**
    * Whether the registration is active. Inactive registrations are skipped
    * during event matching without being removed.
    *
-   * When a function is provided, it is evaluated on every keypress. This
+   * A function is evaluated when the registration is a candidate. This
    * enables dynamic guards without boilerplate in callbacks - e.g.,
    * `enabled: () => model.getProperty("/canSave")`.
    *
@@ -202,14 +234,16 @@ export interface HotkeyOptions {
   description?: string;
 
   /**
-   * Whether to ignore repeated keydown events from holding a key.
+   * Skip callbacks on held repeats. A matching chord still applies
+   * preventDefault and stopPropagation and takes priority over fallbacks.
    * @default true
    */
   ignoreRepeat?: boolean;
 
   /**
-   * Whether to suppress this hotkey when a UI5 popup (dialog or popover) is open.
-   * Uses `sap.m.InstanceManager.hasOpenDialog()` and `hasOpenPopover()` when available.
+   * Whether to suppress this hotkey when a UI5 dialog or popover is open
+   * or the event comes from a menu.
+   * Uses the loaded `sap.m.InstanceManager` and the manager's popover policy.
    * @default true
    */
   suppressInPopups?: boolean;
@@ -228,9 +262,9 @@ export interface HotkeyOptions {
    *
    * Accepts an `Element` for static targets, or a **callback**
    * `() => Element | null` for lazy resolution. The callback is
-   * evaluated on each keydown during target matching. Return `null` to
+   * evaluated during matching for that key. Return `null` to
    * skip the registration for that event (e.g., when `getDomRef()` is
-   * not yet available).
+   * not yet available). A literal `target: null` is untargeted.
    *
    * For nested targets with the same key, the innermost matching target fires.
    *
@@ -271,11 +305,11 @@ export interface HotkeyOptions {
 
 /**
  * Options that can be updated on a live registration via `setOptions()`.
- * Excludes `scope` and `conflictBehavior`, which require unregister + re-register.
+ * Excludes `scope`, `conflictBehavior` and `overrideNative`, which require re-registration.
  *
  * @since 0.1.0
  */
-export type UpdatableHotkeyOptions = Omit<HotkeyOptions, "scope" | "conflictBehavior">;
+export type UpdatableHotkeyOptions = Omit<HotkeyOptions, "scope" | "conflictBehavior" | "overrideNative">;
 
 /**
  * Callback for mid-sequence progress.
@@ -311,10 +345,10 @@ export interface HotkeyRegistrationHandle {
   unregister(): void;
   /**
    * Update options on a live registration without re-registering.
-   * All fields except `scope` and `conflictBehavior` can be changed.
+   * `scope`, `conflictBehavior` and `overrideNative` are fixed at registration.
    *
    * @param options - Partial options to merge into the registration.
-   * @throws Error if the handle has been unregistered, or if `scope` / `conflictBehavior` is provided.
+   * @throws Error if the handle has been unregistered or an immutable field is provided.
    */
   setOptions(options: Partial<UpdatableHotkeyOptions>): void;
 }
@@ -326,6 +360,8 @@ export interface HotkeyRegistrationHandle {
  * @since 0.1.0
  */
 export interface HotkeyRegistrationInfo {
+  /** Whether this registration takes precedence during window capture. */
+  readonly overrideNative: boolean;
   readonly id: string;
   readonly hotkey: string;
   readonly normalizedHotkey: string;
@@ -365,7 +401,7 @@ export interface UnhandledContext {
   readonly activeScope: string;
   /** Whether the event target was an editable input element. */
   readonly isInput: boolean;
-  /** Whether a UI5 popup (dialog or popover) was open. */
+  /** Whether a UI5 dialog or popover was open or the event came from a menu. */
   readonly isPopupOpen: boolean;
   /**
    * The registration that matched the key combination but was skipped.

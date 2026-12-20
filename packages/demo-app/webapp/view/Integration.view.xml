@@ -1,7 +1,6 @@
 <mvc:View
     controllerName="demo.hotkeys.controller.Integration"
     xmlns:mvc="sap.ui.core.mvc"
-    xmlns:core="sap.ui.core"
     xmlns:kiosk="ui5.kiosk"
     xmlns="sap.m">
     <Page titleAlignment="Center" title="Integration Demo - ui5.hotkeys + ui5.kiosk" showNavButton="true" navButtonPress=".onNavBack"
@@ -15,15 +14,22 @@
                     <Text text="HotkeyManager handles physical keydown shortcuts." />
                     <Text text="KioskKeyboard emits keyPress-style input events for virtual typing." />
                     <Text text="Use Ctrl+Shift+M to trigger the hotkey action and type with the virtual keyboard below." />
+                    <Text text="Save a draft in this demo with Ctrl+S or Command+S on Mac." />
                 </VBox>
             </Panel>
 
             <Panel headerText="Combined Interaction" class="sapUiSmallMarginBottom">
                 <VBox class="sapUiSmallMargin">
-                    <Input id="comboInput" value="{state>/comboText}"
-                        placeholder="Type with the virtual keyboard or use Ctrl+Shift+M..." class="sapUiSmallMarginTop"
-                        ariaLabelledBy="comboInputLabel" />
-                    <core:InvisibleText id="comboInputLabel" text="Combined hotkey and virtual keyboard input" />
+                    <Label text="Draft" labelFor="comboInput" />
+                    <Input id="comboInput" value="{state>/comboText}" valueLiveUpdate="true"
+                        required="true" fieldGroupIds="draft" validateFieldGroup=".onValidateDraft"
+                        valueStateText="Enter some text before saving."
+                        placeholder="Type with the virtual keyboard or use Ctrl+Shift+M..." />
+                    <HBox alignItems="Center" wrap="Wrap" class="sapUiSmallMarginTop">
+                        <Button id="saveDraft" text="Save" type="Emphasized" press=".onSave" class="sapUiSmallMarginEnd" />
+                        <Label text="Last saved:" class="sapUiTinyMarginEnd" />
+                        <Text id="savedDraft" text="{integration>/savedDraft}" />
+                    </HBox>
                     <ObjectStatus text="{state>/comboStatus}" state="Information" class="sapUiSmallMarginTop" />
                     <kiosk:KioskKeyboard id="integrationKeyboard" controls="comboInput" keyPress=".onKioskKeyPress" class="sapUiSmallMarginTop" />
                 </VBox>

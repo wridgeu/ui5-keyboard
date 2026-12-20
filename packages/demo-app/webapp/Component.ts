@@ -1,8 +1,10 @@
 import UIComponent from "sap/ui/core/UIComponent";
 import Log from "sap/base/Log";
-import JSONModel from "sap/ui/model/json/JSONModel";
+import type JSONModel from "sap/ui/model/json/JSONModel";
+import InstanceManager from "sap/m/InstanceManager";
+import MessageToast from "sap/m/MessageToast";
+import Popup from "sap/ui/core/Popup";
 import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-import type RegistrationGroup from "ui5/hotkeys/RegistrationGroup";
 import {
   EMOJI_LAYOUT,
   IP_ADDRESS_LAYOUT,
@@ -21,114 +23,99 @@ export default class Component extends UIComponent {
     interfaces: ["sap.ui.core.IAsyncContentCreation"],
   };
 
-  private _hotkeyManager!: HotkeyManager;
-  private _hotkeys!: RegistrationGroup;
-  private _routeMatchedHandler!: () => void;
+  private _hotkeyManager?: HotkeyManager;
+  private _feedback!: WeakSet<object>;
 
   override init(): void {
     super.init();
 
-    // The layouts the Custom Layouts gallery declares in XML. A model is what lets
-    // `<kiosk:CustomLayout rows="{layouts>/emoji}">` carry rows without a controller.
-    this.setModel(
-      new JSONModel({
-        emoji: EMOJI_LAYOUT,
-        ipAddress: IP_ADDRESS_LAYOUT,
-        currency: CURRENCY_LAYOUT,
-        iconLabel: ICON_LABEL_LAYOUT,
-        houseAccents: HOUSE_ACCENTS,
-        polishAccents: POLISH_ACCENTS,
-      }),
-      "layouts",
-    );
-
-    this._hotkeyManager = new HotkeyManager();
-    this._hotkeys = this._hotkeyManager.createGroup();
-
-    // Enable automatic scope management via the router on the group.
-    // Route name = scope name. Controllers just register with { scope: "routeName" }.
-    // destroyAll() automatically detaches the router listener.
-    this._hotkeys.enableRouterIntegration(this.getRouter());
-
-    // Keep the state model's activeScope in sync with route changes.
-    // enableRouterIntegration handles scope push/pop; this listener mirrors it to the model.
-    // SAFETY: manifest.json declares the "state" model with type sap.ui.model.json.JSONModel,
-    // and UIComponent has instantiated the manifest models before init() runs.
+    // SAFETY: manifest.json declares both JSON models and UI5 owns their lifetime.
     const stateModel = this.getModel("state") as JSONModel;
-
-    this._routeMatchedHandler = () => {
-      stateModel.setProperty("/activeScope", this._hotkeyManager.getActiveScope());
-    };
-    this.getRouter().attachRouteMatched(this._routeMatchedHandler, this);
-    this.getRouter().attachBypassed(this._routeMatchedHandler, this);
-
-    // Register global shortcuts (active across all views).
-    // Global scope is the default - no need to specify scope explicitly.
-    this._hotkeys.register(
-      "Mod+S",
-      (_event, details) => {
-        stateModel.setProperty("/lastAction", `Save (${details.scope})`);
-      },
-      {
-        description: "Save",
-      },
-    );
-
-    this._hotkeys.register(
-      "Escape",
-      (_event) => {
-        stateModel.setProperty("/lastAction", "Cancel / Close");
-      },
-      {
-        description: "Cancel / Close",
-        // Don't block UI5's native Escape handling (e.g., dialog close)
-        preventDefault: false,
-        stopPropagation: false,
-      },
-    );
-
-    // Keep the browser tab / accessibility-tree document title in sync with the
-    // active route, so history navigation announces a page change.
-    this.getRouter().attachTitleChanged((event) => {
-      // SAFETY: the parameter is optional on the event, but every routing target in manifest.json
-      // declares a title and the router only fires titleChanged for a target that has one.
-      document.title = event.getParameter("title") as string;
+    const layouts = this.getModel("layouts") as JSONModel;
+    layouts.setData({
+      emoji: EMOJI_LAYOUT,
+      ipAddress: IP_ADDRESS_LAYOUT,
+      currency: CURRENCY_LAYOUT,
+      iconLabel: ICON_LABEL_LAYOUT,
+      houseAccents: HOUSE_ACCENTS,
+      polishAccents: POLISH_ACCENTS,
     });
 
-    // Routing starts only once the state fixture has landed. The model is
-    // declared with a `uri`, and JSONModel.loadData replaces the whole object,
-    // so any controller onInit that ran first would have its writes discarded.
-    // Starting late is what makes a deep link show the same state a click does.
-    // A failed fixture still routes, just with an empty model.
-    const startRouting = (): void => {
-      if (this.isDestroyed()) return;
-      this.getRouter().initialize();
+    this._feedback = new WeakSet();
+    this._hotkeyManager = new HotkeyManager({
+      component: this,
+      isPopoverBlocking: (popover) => !this._feedback.has(popover),
+    });
+    const shortcuts = this._hotkeyManager.createGroup();
+    const router = this.getRouter();
+    shortcuts.enableRouterIntegration(router);
+
+    const syncScope = () => {
+      stateModel.setProperty("/activeScope", this.getHotkeyManager().getActiveScope());
     };
+    router.attachRouteMatched(syncScope);
+    router.attachBypassed(syncScope);
+
+    shortcuts.register("Mod+S", (_event, { scope }) => stateModel.setProperty("/lastAction", `Save (${scope})`), {
+      description: "Save",
+    });
+    shortcuts.register("Escape", () => stateModel.setProperty("/lastAction", "Cancel / Close"), {
+      description: "Cancel / Close",
+      preventDefault: false,
+      stopPropagation: false,
+    });
+
+    router.attachTitleChanged((event) => {
+      const title = event.getParameter("title");
+      if (title) document.title = title;
+    });
+
+    // JSONModel replaces the whole fixture on load. Let it settle before a deep-linked
+    // controller writes to it. The component may have left the launchpad in the meantime.
     void stateModel
       .dataLoaded()
-      .then(startRouting)
-      // Annotated because `Promise.catch` declares its reason `any`; the `instanceof Error` check
-      // below is the parse.
-      .catch((err: unknown) => {
-        Log.warning(
-          "State model fixture failed to load",
-          err instanceof Error ? err : String(err),
-          "demo.hotkeys.Component",
-        );
-        startRouting();
+      .then(() => {
+        if (!this.isDestroyed()) router.initialize();
+      })
+      .catch((error: unknown) => {
+        Log.error("Failed to start routing", error instanceof Error ? error : String(error), "demo.hotkeys.Component");
       });
   }
 
-  /**
-   * Get the shared HotkeyManager instance.
-   */
   getHotkeyManager(): HotkeyManager {
+    if (!this._hotkeyManager) throw new Error("Hotkeys are only available during the component lifetime.");
     return this._hotkeyManager;
   }
 
+  /** Exempt only the feedback popup created by this call, including in the shared FLP window. */
+  showFeedback(text: string): void {
+    const before = new Set(InstanceManager.getOpenPopovers());
+    MessageToast.show(text);
+    for (const entry of InstanceManager.getOpenPopovers()) {
+      if (!before.has(entry) && entry instanceof Popup) this._feedback.add(entry);
+    }
+  }
+
+  override onDeactivate(): void {
+    this._hotkeyManager?.setActive(false);
+  }
+
+  override onActivate(): void {
+    this._hotkeyManager?.setActive(true);
+  }
+
+  // FLP also supports the suspend/restore contract for apps kept alive by the shell.
+  suspend(): void {
+    this._hotkeyManager?.setActive(false);
+  }
+
+  restore(): void {
+    this._hotkeyManager?.setActive(true);
+  }
+
   override exit(): void {
-    // The router (and the routeMatched listener attached in init) is destroyed
-    // by UIComponent before exit() runs, so no manual detach is needed here.
-    this._hotkeyManager.destroy();
+    // FLP can retain the most recently closed component until the next launch.
+    this._hotkeyManager?.destroy();
+    this._hotkeyManager = undefined;
   }
 }

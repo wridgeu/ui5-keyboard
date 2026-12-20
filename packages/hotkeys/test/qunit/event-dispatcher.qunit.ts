@@ -1,9 +1,7 @@
 import type HotkeyManager from "ui5/hotkeys/HotkeyManager";
-import { GLOBAL_SCOPE, Platform, UnhandledReason } from "ui5/hotkeys/library";
-import EventDispatcher from "ui5/hotkeys/internal/event-dispatcher";
-import type { HotkeyDispatchHandler, KeyEventInterceptor } from "ui5/hotkeys/internal/event-dispatcher";
+import { Platform, UnhandledReason } from "ui5/hotkeys/library";
 import type { UnhandledContext, KeyboardDispatchGuard } from "ui5/hotkeys/types";
-import type Log from "sap/base/Log";
+import Log from "sap/base/Log";
 import { createHotkeyManager, destroyHotkeyManager, fireKey, fireKeyOn, fireKeyUp } from "./test-helpers";
 
 // Mirrors FOCUS_PATH_FALLBACK_TTL_MS in src/internal/FocusFallbackTracker.ts.
@@ -26,25 +24,20 @@ QUnit.module("EventDispatcher & Suspend Guard", {
 // Suspend guard: basic behavior
 // ──────────────────────────────────────────────
 
-QUnit.test("Single guard blocks dispatch", (assert) => {
-  let callCount = 0;
-  manager.register("F5", () => {
-    callCount++;
-  });
-
+QUnit.test("suspension leaves the registered chord and its browser action alone until release", (assert) => {
+  const action = sinon.spy();
+  manager.register("F5", action);
   const guard = manager.suspendDispatch("test");
-  assert.ok(guard.isActive, "Guard is active");
-  assert.ok(manager.isDispatchSuspended(), "Dispatch is suspended");
-
-  fireKey("F5");
-  assert.strictEqual(callCount, 0, "Hotkey callback did NOT fire while suspended");
+  assert.ok(guard.isActive);
+  assert.ok(manager.isDispatchSuspended());
+  assert.notOk(fireKey("F5").defaultPrevented, "The browser can handle a suspended key");
+  assert.ok(action.notCalled);
 
   guard.release();
-  assert.notOk(guard.isActive, "Guard is inactive after release");
-  assert.notOk(manager.isDispatchSuspended(), "Dispatch resumes after release");
-
-  fireKey("F5");
-  assert.strictEqual(callCount, 1, "Hotkey callback fires after guard released");
+  assert.notOk(guard.isActive);
+  assert.notOk(manager.isDispatchSuspended());
+  assert.ok(fireKey("F5").defaultPrevented, "The registration owns the next key");
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("Nested guards require all releases before dispatch resumes", (assert) => {
@@ -76,7 +69,10 @@ QUnit.test("destroy() invalidates all guards", (assert) => {
   const guard1 = manager.suspendDispatch("g1");
   const guard2 = manager.suspendDispatch("g2");
 
+  assert.ok(guard1.isActive && guard2.isActive);
+  assert.ok(manager.isDispatchSuspended());
   manager.destroy();
+  assert.notOk(manager.isDispatchSuspended());
 
   assert.notOk(guard1.isActive, "Guard1 invalidated");
   assert.notOk(guard2.isActive, "Guard2 invalidated");
@@ -91,15 +87,6 @@ QUnit.test("Key state tracks during suspension", (assert) => {
 
   fireKeyUp("a");
   assert.notOk(tracker.isKeyHeld("a"), "Key 'a' released during suspension");
-
-  guard.release();
-});
-
-QUnit.test("Suspend does NOT preventDefault - browser defaults leak", (assert) => {
-  const guard = manager.suspendDispatch("test");
-
-  const event = fireKey("F5");
-  assert.notOk(event.defaultPrevented, "preventDefault NOT called during suspension");
 
   guard.release();
 });
@@ -121,46 +108,24 @@ QUnit.test("Suspended → unhandled fires with Suspended reason", (assert) => {
   guard.release();
 });
 
-QUnit.test("Suspend mid-sequence, release before timeout - sequence completes", (assert) => {
-  const clock = sinon.useFakeTimers();
-  let seqFired = false;
-
-  manager.register(
-    "G I",
-    () => {
-      seqFired = true;
-    },
-    { timeout: 500 },
-  );
-
-  // Start the sequence
-  fireKey("G");
-
-  // Suspend briefly
-  const guard = manager.suspendDispatch("test");
-
-  // Advance time but stay within sequence timeout
-  clock.tick(50);
-
+QUnit.test("a guard clears a pending prefix even when released without an intervening key", (assert) => {
+  const action = sinon.spy();
+  manager.register("G I", action);
+  fireKey("g");
+  const guard = manager.suspendDispatch();
   guard.release();
-  fireKey("I");
-  assert.ok(seqFired, "Sequence completed after brief suspension");
-  clock.restore();
-});
+  fireKey("i");
+  assert.ok(action.notCalled);
 
-QUnit.test("A key swallowed by suspension resets a pending sequence", (assert) => {
-  let seqFired = false;
-  manager.register("G I", () => {
-    seqFired = true;
-  });
+  const other = manager.suspendDispatch();
+  fireKey("g");
+  other.release();
+  fireKey("i");
+  assert.ok(action.notCalled, "A suspended key cannot start a new prefix");
 
-  fireKey("G");
-  const guard = manager.suspendDispatch("test");
-  fireKey("X");
-  guard.release();
-  fireKey("I");
-
-  assert.notOk(seqFired, "G, suspended X, I does not complete G I");
+  fireKey("g");
+  fireKey("i");
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("A key swallowed by a recorder resets a pending sequence", (assert) => {
@@ -231,10 +196,10 @@ QUnit.test("Reentrancy: suspendDispatch inside callback affects next event", (as
 });
 
 // ──────────────────────────────────────────────
-// Interceptor + Guard interaction
+// Recording under a dispatch guard
 // ──────────────────────────────────────────────
 
-QUnit.test("Interceptor active + guard active → interceptor wins", (assert) => {
+QUnit.test("A dispatch guard still permits recording", (assert) => {
   let recorderFired = false;
   let hotkeyFired = false;
 
@@ -262,40 +227,18 @@ QUnit.test("Interceptor active + guard active → interceptor wins", (assert) =>
 // Target-scoped matching via composedPath()
 // ──────────────────────────────────────────────
 
-QUnit.test("Target-scoped: composedPath match", (assert) => {
-  const target = document.createElement("div");
-  fixture.appendChild(target);
-
-  let fired = false;
-  manager.register(
-    "Escape",
-    () => {
-      fired = true;
-    },
-    { target },
-  );
-
-  fireKeyOn(target, "Escape");
-  assert.ok(fired, "Callback fires when event is within target");
-});
-
-QUnit.test("Target-scoped: composedPath miss", (assert) => {
-  const target = document.createElement("div");
+QUnit.test("a static target matches a descendant and leaves a sibling alone", (assert) => {
+  const panel = document.createElement("div");
+  const child = document.createElement("span");
   const other = document.createElement("div");
-  fixture.appendChild(target);
-  fixture.appendChild(other);
-
-  let fired = false;
-  manager.register(
-    "Escape",
-    () => {
-      fired = true;
-    },
-    { target },
-  );
-
+  panel.append(child);
+  fixture.append(panel, other);
+  const action = sinon.spy();
+  manager.register("Escape", action, { target: panel });
   fireKeyOn(other, "Escape");
-  assert.notOk(fired, "Callback does NOT fire when event is outside target");
+  assert.ok(action.notCalled);
+  fireKeyOn(child, "Escape");
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("Target-scoped: target priority over document (stopPropagation: true)", (assert) => {
@@ -440,36 +383,14 @@ QUnit.test("Unhandled: synchronous emission (no deferred state)", (assert) => {
   assert.strictEqual(unhandledCount, 1, "Unhandled fires synchronously");
 });
 
-QUnit.test("Unhandled: full sequence consumed suppresses unhandled", (assert) => {
-  let unhandledCount = 0;
-  let seqFired = false;
-  manager.setUnhandledHandler(() => {
-    unhandledCount++;
-  });
-  manager.register(
-    "G I",
-    () => {
-      seqFired = true;
-    },
-    { timeout: 500 },
-  );
-
-  fireKey("G");
-  fireKey("I");
-
-  assert.ok(seqFired, "Sequence completed");
-  assert.strictEqual(unhandledCount, 0, "Unhandled NOT called for consumed sequence");
-});
-
-QUnit.test("Unhandled: partial sequence advance suppresses unhandled", (assert) => {
-  let unhandledCount = 0;
-  manager.setUnhandledHandler(() => {
-    unhandledCount++;
-  });
-  manager.register("G I", () => {}, { timeout: 500 });
-
-  fireKey("G"); // Partial advance
-  assert.strictEqual(unhandledCount, 0, "Unhandled NOT called for partial sequence advance");
+QUnit.test("the unhandled callback skips both the prefix and completion of a sequence", (assert) => {
+  const events: string[] = [];
+  manager.setUnhandledHandler(({ event }) => events.push(event.key));
+  manager.register("G I", () => events.push("inbox"));
+  fireKey("g");
+  fireKey("i");
+  fireKey("j");
+  assert.deepEqual(events, ["inbox", "j"]);
 });
 
 // ──────────────────────────────────────────────
@@ -504,43 +425,23 @@ QUnit.test("Same key registered as hotkey AND first step of sequence", (assert) 
 });
 
 // ──────────────────────────────────────────────
-// clearInterceptor owner-safety
+// Recording
 // ──────────────────────────────────────────────
 
-QUnit.test("clearInterceptor is owner-safe - wrong owner cannot clear", (assert) => {
-  const handler: HotkeyDispatchHandler = {
-    processHotkeys: () => ({
-      consumed: false,
-      eventContext: { activeScope: GLOBAL_SCOPE, isInput: false, popupOpen: false, skipInfo: null },
-    }),
-    processSequences: () => false,
-    resetSequences: () => {},
-    emitSuspended: () => {},
-    emitUnhandled: () => {},
-  };
-  const dispatcher = new EventDispatcher(handler, Platform.Windows);
-  let interceptedA = 0;
-  const interceptorA: KeyEventInterceptor = {
-    onKeyDown: () => {
-      interceptedA++;
-      return true;
-    },
-    onDetached: () => {},
-  };
-  const interceptorB: KeyEventInterceptor = { onKeyDown: () => true, onDetached: () => {} };
+QUnit.test("Stopping an inactive recorder leaves the active recorder listening", (assert) => {
+  const keys: string[] = [];
+  const first = manager.createRecorder({ onRecord: (key) => keys.push(key) });
+  const second = manager.createRecorder({ onRecord: (key) => keys.push(`second: ${key}`) });
 
-  try {
-    dispatcher.setInterceptor(interceptorA);
-    dispatcher.clearInterceptor(interceptorB);
-    fireKey("F5");
-    assert.strictEqual(interceptedA, 1, "Interceptor A still receives keys after a wrong-owner clear");
+  first.start();
+  second.stop();
+  fireKey("F5");
+  assert.deepEqual(keys, ["F5"]);
 
-    dispatcher.clearInterceptor(interceptorA);
-    fireKey("F5");
-    assert.strictEqual(interceptedA, 1, "Interceptor A is cleared by its own owner");
-  } finally {
-    dispatcher.destroy();
-  }
+  first.start();
+  first.stop();
+  fireKey("F5");
+  assert.deepEqual(keys, ["F5"], "Stopping the owner ends the session");
 });
 
 // ──────────────────────────────────────────────
@@ -607,17 +508,20 @@ QUnit.test("Unhandled reason is fresh per event (no stale skip info)", (assert) 
 // Third-party listener interaction
 // ──────────────────────────────────────────────
 
-QUnit.test("stopPropagation: true blocks document capture listeners", (assert) => {
+QUnit.test("stopPropagation: true defers to the document unless a binding overrides native handling", (assert) => {
   let docCaptureCount = 0;
   const docListener = () => {
     docCaptureCount++;
   };
   document.addEventListener("keydown", docListener, true);
 
-  manager.register("F5", () => {}); // default stopPropagation: true
+  manager.register("F5", () => {});
+  manager.register("F7", () => {}, { overrideNative: true });
 
   fireKey("F5");
-  assert.strictEqual(docCaptureCount, 0, "Document capture listener did NOT fire (event stopped at window)");
+  assert.strictEqual(docCaptureCount, 1, "The document receives the ordinary chord");
+  fireKey("F7");
+  assert.strictEqual(docCaptureCount, 1, "Only the override stops the event at window capture");
 
   document.removeEventListener("keydown", docListener, true);
 });
@@ -732,16 +636,12 @@ QUnit.test("Callback target: detached element does not record TargetMismatch", (
   assert.deepEqual(reasons, ["no_match"], "Detached callback target reports no_match instead of target_mismatch");
 });
 
-QUnit.test("AltGraph key press is ignored as a modifier on Linux", (assert) => {
-  const linuxManager = createHotkeyManager(Platform.Linux);
+QUnit.test("Linux ignores bare AltGraph and reports the next unclaimed key", (assert) => {
   const unhandled: string[] = [];
-  linuxManager.setUnhandledHandler((ctx) => {
-    unhandled.push(ctx.reason);
-  });
-
+  createHotkeyManager(Platform.Linux).setUnhandledHandler(({ event }) => unhandled.push(event.key));
   fireKey("AltGraph");
-  assert.deepEqual(unhandled, [], "Bare AltGraph does not emit UnhandledReason.NoMatch on Linux");
-  linuxManager.destroy();
+  fireKey("j");
+  assert.deepEqual(unhandled, ["j"]);
 });
 
 QUnit.test("FocusFallbackTracker tracks focus inside an open Shadow DOM", (assert) => {
@@ -811,44 +711,32 @@ QUnit.test("Active-scope target takes precedence over global-scope target", (ass
 // stopImmediatePropagation during recording
 // ──────────────────────────────────────────────
 
-QUnit.test("Recorder stopImmediatePropagation blocks non-library window listeners", (assert) => {
+QUnit.test("Recorder lets capture run and blocks subsequent window bubble listeners", (assert) => {
   let externalListenerCount = 0;
   const externalListener = () => {
     externalListenerCount++;
   };
 
-  // Add an external window capture listener (simulating third-party code)
-  window.addEventListener("keydown", externalListener, true);
+  let captures = 0;
+  const capture = () => captures++;
+  window.addEventListener("keydown", capture, true);
+  window.addEventListener("keydown", externalListener);
 
   const recorder = manager.createRecorder({ onRecord: () => {} });
   recorder.start();
 
   fireKey("F5");
 
-  // The recorder's onKeyDown calls stopImmediatePropagation, which blocks
-  // other same-target capture listeners added after the dispatcher's listener.
-  // However, the external listener was added AFTER manager creation, so it
-  // should be blocked by stopImmediatePropagation.
-  assert.strictEqual(
-    externalListenerCount,
-    0,
-    "External window capture listener was blocked by stopImmediatePropagation",
-  );
+  assert.strictEqual(captures, 1, "Capture handlers got first refusal");
+  assert.strictEqual(externalListenerCount, 0, "The later window listener was blocked by stopImmediatePropagation");
 
   recorder.destroy();
-  window.removeEventListener("keydown", externalListener, true);
+  window.removeEventListener("keydown", externalListener);
+  window.removeEventListener("keydown", capture, true);
 });
 
-// ──────────────────────────────────────────────
-// Interceptor replacement logs warning
-// ──────────────────────────────────────────────
-
-QUnit.test("Interceptor replacement logs warning via sap/base/Log", (assert) => {
-  // Load sap/base/Log synchronously - module is already loaded by the library
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  assert.ok(LogModule, "sap/base/Log loaded synchronously");
-
-  const spy = sinon.spy(LogModule, "warning");
+QUnit.test("Starting another recorder warns once", (assert) => {
+  const spy = sinon.spy(Log, "warning");
 
   try {
     const recorderA = manager.createRecorder({ onRecord: () => {} });
@@ -857,9 +745,8 @@ QUnit.test("Interceptor replacement logs warning via sap/base/Log", (assert) => 
     recorderA.start();
     assert.strictEqual(spy.callCount, 0, "No warning before replacement");
 
-    // Starting recorderB replaces recorderA's interceptor
     recorderB.start();
-    assert.strictEqual(spy.callCount, 1, "Log.warning fired on interceptor replacement");
+    assert.strictEqual(spy.callCount, 1, "Recorder replacement is reported");
 
     recorderB.destroy();
     recorderA.destroy();
@@ -1020,31 +907,23 @@ QUnit.module("Focus fallback for Escape", {
   },
 });
 
-QUnit.test("Focus bounces to body, Escape still matches previous target", (assert) => {
-  const target = document.createElement("div");
+QUnit.test("a control that stops focus events keeps its Escape target ahead of the page root", (assert) => {
+  const panel = document.createElement("div");
   const input = document.createElement("input");
-  target.appendChild(input);
-  fixture.appendChild(target);
-
-  let fired = false;
-  manager.register(
-    "Escape",
-    () => {
-      fired = true;
-    },
-    { target },
-  );
-
-  // Focus the input (sets _lastFocusedElement = input via focusin handler)
+  panel.append(input);
+  fixture.append(panel);
+  const calls: string[] = [];
+  manager.register("Escape", () => calls.push("page"), { target: document.body });
+  manager.register("Escape", () => calls.push("panel"), { target: panel });
+  input.addEventListener("focusin", (event) => event.stopPropagation());
+  input.addEventListener("focusout", (event) => event.stopPropagation());
   input.focus();
-
-  // Blur - focus goes to body (generic root - _focusInHandler skips it)
+  clock.tick(FOCUS_PATH_FALLBACK_TTL_MS * 2);
   input.blur();
-
-  // Fire Escape from document level - fallback should reconstruct path from _lastFocusedElement
-  fireKey("Escape");
-
-  assert.ok(fired, "Target-scoped hotkey fires via focus fallback after blur to body");
+  clock.tick(FOCUS_PATH_FALLBACK_TTL_MS);
+  fireKeyOn(document.body, "Escape");
+  fireKeyOn(document.body, "Escape");
+  assert.deepEqual(calls, ["panel", "page"]);
 });
 
 QUnit.test("Blur-to-body fallback is one-shot for repeated Escape", (assert) => {
@@ -1078,6 +957,23 @@ QUnit.test("Blur-to-body fallback is one-shot for repeated Escape", (assert) => 
 
   assert.strictEqual(targetCount, 1, "First Escape uses blur fallback, second does not");
   assert.strictEqual(untargetedCount, 1, "Second Escape falls back to untargeted handler");
+});
+
+QUnit.test("a fresh blur permits one Escape even after a long editing session", (assert) => {
+  const input = document.createElement("input");
+  fixture.appendChild(input);
+  const close = sinon.spy();
+  manager.register("Escape", close, { target: input });
+  input.focus();
+  clock.tick(FOCUS_PATH_FALLBACK_TTL_MS * 2);
+  input.blur();
+  fireKey("Escape");
+  fireKey("Escape");
+  assert.ok(close.calledOnce);
+  input.focus();
+  input.blur();
+  fireKey("Escape");
+  assert.ok(close.calledTwice, "a new blur is independent");
 });
 
 QUnit.test("Focus moves to real non-target element - old target does NOT fire", (assert) => {
@@ -1116,37 +1012,20 @@ QUnit.test("Focus moves to real non-target element - old target does NOT fire", 
   assert.ok(untargetedFired, "Untargeted fallback fires instead");
 });
 
-QUnit.test(`Fallback expires after TTL (${FOCUS_PATH_FALLBACK_TTL_MS} ms)`, (assert) => {
-  const target = document.createElement("div");
+QUnit.test("the previous target yields to the page once the Escape fallback expires", (assert) => {
   const input = document.createElement("input");
-  target.appendChild(input);
-  fixture.appendChild(target);
+  fixture.append(input);
+  const calls: string[] = [];
+  manager.register("Escape", () => calls.push("page"));
+  manager.register("Escape", () => calls.push("field"), { target: input });
 
-  let targetFired = false;
-  let untargetedFired = false;
-
-  manager.register("Escape", () => {
-    untargetedFired = true;
-  });
-  manager.register(
-    "Escape",
-    () => {
-      targetFired = true;
-    },
-    { target },
-  );
-
-  // Focus and blur within TTL - fallback would normally work
-  input.focus();
-  input.blur();
-
-  // Advance time past the TTL
-  clock.tick(FOCUS_PATH_FALLBACK_TTL_MS + 100);
-
-  fireKey("Escape");
-
-  assert.notOk(targetFired, "Target-scoped hotkey does NOT fire after TTL expiry");
-  assert.ok(untargetedFired, "Untargeted handler fires instead");
+  for (const delay of [FOCUS_PATH_FALLBACK_TTL_MS + 1, FOCUS_PATH_FALLBACK_TTL_MS]) {
+    input.focus();
+    input.blur();
+    clock.tick(delay);
+    fireKey("Escape");
+  }
+  assert.deepEqual(calls, ["page", "field"]);
 });
 
 QUnit.test("Fallback does NOT activate for non-Escape keys", (assert) => {
@@ -1572,4 +1451,71 @@ QUnit.test("Element with data-sap-ui-area is treated as generic root for focus f
   fireKeyOn(uiArea, "Escape");
 
   assert.ok(targetFired, "Target-scoped Escape fires via focus fallback when event target is a UIArea root");
+});
+
+QUnit.module("Dispatch teardown during application callbacks", { afterEach: destroyHotkeyManager });
+
+QUnit.test("a failing detach callback cannot leave a recorder or guard attached", (assert) => {
+  manager = createHotkeyManager();
+  const guard = manager.suspendDispatch();
+  const recorder = manager.createRecorder({ onRecord: () => {} });
+  const detached = sinon.stub(recorder, "onDetached").throws(new Error("intentional detach failure"));
+  recorder.start();
+  manager.destroy();
+  assert.ok(detached.calledOnce);
+  assert.notOk(guard.isActive);
+  assert.ok(recorder.isDestroyed);
+});
+
+for (const destroy of [false, true]) {
+  QUnit.test(
+    `aborting an async action releases its guard ${destroy ? "after teardown" : "while the app is live"}`,
+    async (assert) => {
+      manager = createHotkeyManager();
+      const controller = new AbortController();
+      const { signal } = controller;
+      const complete = sinon.spy();
+      const request = new Promise<void>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+      let pending: Promise<void> | undefined;
+      manager.register("J", () => {
+        const guard = manager.suspendDispatch("save");
+        pending = request
+          .catch((error) => {
+            if (error !== signal.reason) throw error;
+          })
+          .finally(() => guard.release());
+        return pending;
+      });
+      manager.register("K", complete);
+
+      assert.ok(fireKey("j").defaultPrevented);
+      assert.ok(manager.isDispatchSuspended());
+      assert.notOk(fireKey("k").defaultPrevented);
+      assert.ok(complete.notCalled);
+
+      if (destroy) manager.destroy();
+      controller.abort();
+      await pending;
+      assert.notOk(manager.isDispatchSuspended());
+      assert.strictEqual(fireKey("k").defaultPrevented, !destroy);
+      assert.strictEqual(complete.callCount, destroy ? 0 : 1);
+    },
+  );
+}
+
+QUnit.test("clicking blank document body in standalone mode clears Escape focus fallback", (assert) => {
+  manager = createHotkeyManager();
+  const input = document.createElement("input");
+  fixture.appendChild(input);
+  const onEscape = sinon.spy();
+  manager.register("Escape", onEscape, { target: input });
+
+  input.focus();
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }));
+  input.blur();
+
+  fireKey("Escape");
+  assert.ok(onEscape.notCalled, "Escape does not fire on the previous input after clicking blank body");
 });

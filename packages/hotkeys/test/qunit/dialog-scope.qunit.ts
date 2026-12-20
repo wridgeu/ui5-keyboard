@@ -1,7 +1,8 @@
 import type Control from "sap/ui/core/Control";
 import InstanceManager from "sap/m/InstanceManager";
+import Popup from "sap/ui/core/Popup";
 import { hasOpenPopup } from "ui5/hotkeys/internal/runtime";
-import { createHotkeyManager, destroyHotkeyManager, fireKey } from "./test-helpers";
+import { createHotkeyManager, destroyHotkeyManager, fireKey, stubOptionalModule } from "./test-helpers";
 
 QUnit.module("Dialog & Fragment Scopes", {
   beforeEach() {
@@ -75,5 +76,54 @@ QUnit.test("hasOpenPopup reads the open state from sap.m.InstanceManager", (asse
     assert.ok(hasOpenPopup(), "An open dialog is reported");
   } finally {
     InstanceManager.removeDialogInstance(fakeDialog);
+  }
+});
+
+QUnit.test("hasOpenPopup narrows popover suppression to what the policy does not exempt", (assert) => {
+  // MessageToast.show registers a bare sap.ui.core.Popup as a popover; mirror that shape.
+  const toast = new Popup(document.createElement("div"));
+  const interactivePopover = { close() {} } as unknown as Control;
+  const exemptToast = (popover: object) => popover !== toast;
+  InstanceManager.addPopoverInstance(toast as unknown as Control);
+  try {
+    assert.ok(hasOpenPopup(), "Without a policy an open toast still suppresses");
+    assert.notOk(hasOpenPopup(exemptToast), "An exempted toast alone does not suppress");
+    assert.ok(
+      hasOpenPopup(() => undefined as unknown as boolean),
+      "Only an explicit false exempts a popover",
+    );
+
+    InstanceManager.addPopoverInstance(interactivePopover);
+    assert.ok(hasOpenPopup(exemptToast), "A popover the policy does not exempt suppresses next to a toast");
+  } finally {
+    InstanceManager.removePopoverInstance(interactivePopover);
+    InstanceManager.removePopoverInstance(toast as unknown as Control);
+    toast.destroy();
+  }
+});
+
+QUnit.test("hasOpenPopup keeps dialogs blocking whatever the popover policy says", (assert) => {
+  const fakeDialog = { close() {} } as unknown as Control;
+  InstanceManager.addDialogInstance(fakeDialog);
+  try {
+    assert.ok(
+      hasOpenPopup(() => false),
+      "An open dialog suppresses even when the policy exempts every popover",
+    );
+  } finally {
+    InstanceManager.removeDialogInstance(fakeDialog);
+  }
+});
+
+QUnit.test("hasOpenPopup reports no popup when sap.m is not loaded, policy or not", (assert) => {
+  const sandbox = sinon.createSandbox();
+  try {
+    stubOptionalModule(sandbox, "sap/m/InstanceManager", undefined);
+    assert.notOk(
+      hasOpenPopup(() => true),
+      "Absent sap.m means no popup",
+    );
+  } finally {
+    sandbox.restore();
   }
 });

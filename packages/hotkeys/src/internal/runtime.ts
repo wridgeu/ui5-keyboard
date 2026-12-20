@@ -1,19 +1,38 @@
-type InstanceManagerModule = {
-  hasOpenDialog(): boolean;
-  hasOpenPopover(): boolean;
-};
+import Log from "sap/base/Log";
+import type InstanceManager from "sap/m/InstanceManager";
+import type { HotkeyManagerOptions } from "../types";
+import { observeRejection } from "./callbacks";
+import { NATIVE_POPUP_SELECTOR } from "./dom";
 
-/**
- * Whether any UI5 popup (dialog or popover) is currently open.
- *
- * Probes `sap.m.InstanceManager` lazily via `sap.ui.require` so the library keeps
- * no hard dependency on `sap.m`; returns `false` when `sap.m` is not loaded.
- */
-export function hasOpenPopup(): boolean {
-  // SAFETY: the single-string form of `sap.ui.require` probes synchronously - it returns the
-  // export of an already-loaded module, or `undefined` when `sap.m` was never loaded, which the
-  // check below handles. Under that name UI5 owns the module: `sap/m/InstanceManager` is a
-  // singleton exposing the `hasOpenDialog` / `hasOpenPopover` predicates read here.
-  const instanceManager = sap.ui.require("sap/m/InstanceManager") as InstanceManagerModule | undefined;
-  return instanceManager ? instanceManager.hasOpenDialog() || instanceManager.hasOpenPopover() : false;
+export function hasOpenPopup(
+  isPopoverBlocking?: HotkeyManagerOptions["isPopoverBlocking"],
+  event?: KeyboardEvent,
+): boolean {
+  // On 1.136 sap.m.Menu renders a sap.ui.unified.Menu. This popup never
+  // registers with InstanceManager. Check the focused menu or native overlay, not the entire DOM.
+  if (
+    event
+      ?.composedPath()
+      .some(
+        (node) =>
+          node instanceof Element &&
+          (node.getAttribute("role")?.toLowerCase() === "menu" || node.matches(NATIVE_POPUP_SELECTOR)),
+      )
+  )
+    return true;
+  // SAFETY: the synchronous lookup returns undefined until a host loads sap.m.
+  const instanceManager = sap.ui.require("sap/m/InstanceManager") as typeof InstanceManager | undefined;
+  if (!instanceManager) return false;
+  if (instanceManager.hasOpenDialog()) return true;
+  if (!isPopoverBlocking) return instanceManager.hasOpenPopover();
+  try {
+    return instanceManager.getOpenPopovers().some((popover) => {
+      const blocks = isPopoverBlocking(popover);
+      if (typeof blocks !== "boolean") observeRejection(blocks, "isPopoverBlocking", "ui5.hotkeys");
+      return blocks !== false;
+    });
+  } catch (error) {
+    Log.warning("Could not classify open popover", String(error), "ui5.hotkeys");
+    return true;
+  }
 }

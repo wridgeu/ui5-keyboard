@@ -109,3 +109,16 @@ QUnit.test("Returns the node inside a shadow root that dispatched the event", (a
   inner.dispatchEvent(new Event("click", { bubbles: true, composed: true }));
   assert.strictEqual(capturedTarget, inner, "Returns the dispatching node, not the retargeted host");
 });
+
+QUnit.test("Detects ARIA textbox across ShadowRoot boundaries and respects aria-readonly", (assert) => {
+  const host = document.createElement("div");
+  host.setAttribute("role", "textbox");
+  document.getElementById("qunit-fixture")!.appendChild(host);
+  const inner = document.createElement("span");
+  host.attachShadow({ mode: "open" }).appendChild(inner);
+
+  assert.ok(isInputElement(inner), "inner element inside a shadow host with role=textbox is an input");
+
+  host.setAttribute("aria-readonly", "true");
+  assert.notOk(isInputElement(inner), "aria-readonly=true textbox does not suppress shortcuts");
+});

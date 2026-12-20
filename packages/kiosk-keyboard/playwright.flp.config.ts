@@ -6,11 +6,10 @@ import { CHROMIUM_ARGS, DESKTOP_VIEWPORT, ui5ServeWebServer } from "./playwright
  * Separate Playwright config for the FLP (Fiori launchpad) e2e specs
  * (test/e2e/flp-*.spec.ts). It uses a different server than the
  * visual/behavioral specs: the demo app served with the FLP sandbox
- * (ui5-flp.yaml / preview-middleware) on port 8083.
+ * (ui5-flp.yaml / sap.ushell sandbox) on port 8083.
  *
- * The FLP specs drive the sandbox through DOM selectors and the ushell
- * `window.hasher`, so no UI5 control-bridge or framework-stability plugin is
- * needed. Run with: npm run test:e2e:flp.
+ * The FLP specs drive the sandbox through shell links and application routes.
+ * Run with: npm run test:e2e:flp.
  */
 
 const PORT = 8083;
@@ -40,7 +39,7 @@ export default defineConfig({
   webServer: ui5ServeWebServer({
     port: PORT,
     cwd: path.resolve(__dirname, "../demo-app"),
-    urlPath: "/test/flp.html",
+    urlPath: "/flp.html",
     command: `ui5 serve --config ui5-flp.yaml --port ${PORT}`,
     timeout: 180_000,
   }),

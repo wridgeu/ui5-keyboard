@@ -31,7 +31,7 @@ export default class ConflictResolver {
 
     // Callback targets resolve to an element only at dispatch time, so they
     // cannot be compared here; skip conflict handling for them.
-    if (target?.kind === "callback") {
+    if (typeof target === "function") {
       Log.debug(
         `Conflict check skipped for callback-target hotkey "${normalizedHotkey}" in scope "${scope}" ` +
           `(callback targets are resolved at dispatch time).`,
@@ -43,7 +43,7 @@ export default class ConflictResolver {
 
     const bucket = this._store.getBucket(scope);
     if (!bucket) return;
-    const regs = target === null ? bucket.untargeted : this._store.getTargetRegistrations(bucket, target.el);
+    const regs = target === null ? bucket.untargeted : this._store.getTargetRegistrations(bucket, target);
     if (!regs || regs.size === 0) return;
 
     const isConflicting = (reg: HotkeyRegistration): boolean =>
@@ -87,7 +87,7 @@ export default class ConflictResolver {
     // "warn"
     Log.warning(
       `Hotkey "${normalizedHotkey}" is already registered in scope "${scope}" (id: ${conflicting.id}). ` +
-        `Existing registration keeps priority unless conflictBehavior is "replace".`,
+        `The first eligible binding wins. Bindings with overrideNative: true are checked first.`,
       undefined,
       LOG_COMPONENT,
     );

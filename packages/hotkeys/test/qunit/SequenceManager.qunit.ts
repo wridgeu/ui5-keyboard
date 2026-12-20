@@ -1,4 +1,5 @@
 import { ConflictBehavior } from "ui5/hotkeys/library";
+import type { CanonicalModifier } from "ui5/hotkeys/types";
 import { createHotkeyManager, destroyHotkeyManager, fireKey, fireKeyOn } from "./test-helpers";
 import { stubPopupOpen } from "./popup-helpers";
 
@@ -18,38 +19,18 @@ QUnit.module("SequenceManager (via HotkeyManager)", {
   },
 });
 
-QUnit.test("2-key sequence fires callback", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
+QUnit.test("a sequence expires between steps and can start again", (assert) => {
+  const action = sinon.spy();
+  createHotkeyManager().register("G E", action, { timeout: 100 });
 
-  manager.register("G E", () => {
-    called = true;
-  });
-
+  fireKey("g");
+  clock.tick(100);
+  fireKey("e");
+  assert.ok(action.notCalled);
   fireKey("g");
   clock.tick(50);
   fireKey("e");
-
-  assert.ok(called, "G E sequence fired");
-});
-
-QUnit.test("Timeout resets sequence", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "G E",
-    () => {
-      called = true;
-    },
-    { timeout: 100 },
-  );
-
-  fireKey("g");
-  clock.tick(200);
-  fireKey("e");
-
-  assert.notOk(called, "Sequence did not fire after timeout");
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("Modifier sequences work", (assert) => {
@@ -67,21 +48,17 @@ QUnit.test("Modifier sequences work", (assert) => {
   assert.ok(called, "Ctrl+K Ctrl+S sequence fired");
 });
 
-QUnit.test("Mismatch resets sequence", (assert) => {
+QUnit.test("a mismatching step can begin a different sequence", (assert) => {
   const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register("G E", () => {
-    called = true;
-  });
-
+  const calls: string[] = [];
+  manager.register("G E", () => calls.push("editor"));
+  manager.register("X E", () => calls.push("export"));
   fireKey("g");
-  clock.tick(50);
   fireKey("x");
-  clock.tick(50);
   fireKey("e");
-
-  assert.notOk(called, "Sequence did not fire after mismatch");
+  fireKey("g");
+  fireKey("e");
+  assert.deepEqual(calls, ["export", "editor"]);
 });
 
 QUnit.test("Overlapping sequences: G E vs G G", (assert) => {
@@ -146,68 +123,41 @@ QUnit.test("Scope filtering", (assert) => {
   assert.ok(called, "Sequence fires in correct scope");
 });
 
-QUnit.test("Active scope sequence wins over global on completion", (assert) => {
+QUnit.test("a disabled sequence cannot start until it is enabled", (assert) => {
   const manager = createHotkeyManager();
-  let scopedCalled = false;
-  let globalCalled = false;
-
-  manager.register("G E", () => {
-    globalCalled = true;
-  });
-  manager.register(
-    "G E",
-    () => {
-      scopedCalled = true;
-    },
-    { scope: "editor" },
-  );
-
-  manager.pushScope("editor");
+  const action = sinon.spy();
+  const pending = sinon.spy();
+  const handle = manager.register("G E", action, { enabled: false, onPending: pending });
   fireKey("g");
-  clock.tick(50);
   fireKey("e");
+  assert.ok(pending.notCalled);
+  assert.ok(action.notCalled);
 
-  assert.ok(scopedCalled, "Scoped sequence fired");
-  assert.notOk(globalCalled, "Global sequence did not override scoped sequence");
+  handle.setOptions({ enabled: true });
+  fireKey("g");
+  fireKey("e");
+  assert.ok(pending.calledOnce);
+  assert.ok(action.calledOnce);
+
+  handle.setOptions({ enabled: false });
+  fireKey("g");
+  fireKey("e");
+  assert.ok(pending.calledOnce);
+  assert.ok(action.calledOnce);
 });
 
-QUnit.test("Disabled sequence does not fire", (assert) => {
+QUnit.test("unregistering a pending sequence does not pass its prefix to a replacement", (assert) => {
   const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "G E",
-    () => {
-      called = true;
-    },
-    { enabled: false },
-  );
-
+  const calls: string[] = [];
+  const first = manager.register("G E", () => calls.push("old"));
   fireKey("g");
-  clock.tick(50);
+  first.unregister();
+  assert.notOk(first.isActive);
+  manager.register("G E", () => calls.push("new"));
   fireKey("e");
-
-  assert.notOk(called, "Disabled sequence did not fire");
-});
-
-QUnit.test("Unregister clears pending matches", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  const handle = manager.register("G E", () => {
-    called = true;
-  });
-
   fireKey("g");
-
-  // Unregister mid-sequence
-  handle.unregister();
-  assert.notOk(handle.isActive, "Handle is no longer active");
-
-  clock.tick(50);
   fireKey("e");
-
-  assert.notOk(called, "Sequence did not fire after unregister");
+  assert.deepEqual(calls, ["new"]);
 });
 
 QUnit.test("getRegistrations filtered for sequences returns active registrations", (assert) => {
@@ -239,6 +189,73 @@ QUnit.test("getRegistrations filtered for sequences returns active registrations
   );
 });
 
+QUnit.test("active scope wins equal completions and global sequences remain reachable", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  manager.register("G I", () => calls.push("global"));
+  const local = manager.register("G I", () => calls.push("editor"), { scope: "editor" });
+  manager.register("G S", () => calls.push("settings"));
+  manager.pushScope("editor");
+  fireKey("g");
+  fireKey("i");
+  fireKey("g");
+  fireKey("s");
+  local.unregister();
+  fireKey("g");
+  fireKey("i");
+  assert.deepEqual(calls, ["editor", "settings", "global"]);
+});
+
+QUnit.test("unregister, completion, suspension and destroy cancel their own pending timers", (assert) => {
+  const manager = createHotkeyManager();
+  const schedule = sandbox.spy(window, "setTimeout");
+  const clear = sandbox.spy(window, "clearTimeout");
+  const complete = sinon.spy();
+  const first = manager.register("G I", () => {}, { timeout: 500 });
+  manager.register("G S", complete, { timeout: 800 });
+
+  fireKey("g");
+  const inbox = schedule.getCalls().find(({ args }) => args[1] === 500)?.returnValue;
+  const settings = schedule.getCalls().find(({ args }) => args[1] === 800)?.returnValue;
+  assert.ok(inbox && settings, "each pending path has a timer");
+  first.unregister();
+  assert.ok(clear.calledWith(inbox));
+  assert.notOk(clear.calledWith(settings));
+  fireKey("s");
+  assert.ok(complete.calledOnce, "removal preserved the sibling");
+  assert.ok(clear.calledWith(settings));
+
+  fireKey("g");
+  const beforeSuspend = schedule.lastCall.returnValue;
+  manager.setActive(false);
+  assert.ok(clear.calledWith(beforeSuspend));
+  manager.setActive(true);
+  fireKey("g");
+  const beforeDestroy = schedule.lastCall.returnValue;
+  manager.destroy();
+  assert.ok(clear.calledWith(beforeDestroy));
+});
+
+QUnit.test("changing a scope in either direction discards a global prefix", (assert) => {
+  const manager = createHotkeyManager();
+  const action = sinon.spy();
+  manager.register("G I", action);
+  fireKey("g");
+  const editor = manager.pushScope("editor");
+  fireKey("i");
+  fireKey("g");
+  editor.release();
+  fireKey("i");
+  manager.pushScope("editor");
+  fireKey("g");
+  manager.resetToGlobalScope();
+  fireKey("i");
+  assert.ok(action.notCalled);
+  fireKey("g");
+  fireKey("i");
+  assert.ok(action.calledOnce);
+});
+
 QUnit.test("getRegistrations normalizes each step in normalizedHotkey for sequences", (assert) => {
   const manager = createHotkeyManager();
 
@@ -250,90 +267,50 @@ QUnit.test("getRegistrations normalizes each step in normalizedHotkey for sequen
   assert.strictEqual(seqs[1]?.normalizedHotkey, "G E", "Letter sequence steps are normalized");
 });
 
-QUnit.test("onPending fires on mid-sequence progress", (assert) => {
-  const manager = createHotkeyManager();
-  const pendingCalls: { completedSteps: number; totalSteps: number; nextKey: string }[] = [];
-
-  manager.register(
-    "G E X",
-    () => {
-      // Full sequence callback - not relevant for this test
+QUnit.test("a three-step sequence reports each continuation without exposing its steps", (assert) => {
+  const calls: string[] = [];
+  createHotkeyManager().register("G E X", () => calls.push("complete"), {
+    onPending: ({ sequence, completedSteps, totalSteps, nextKey }) => {
+      calls.push(`${sequence.join(" ")} ${completedSteps}/${totalSteps} → ${nextKey}`);
+      (sequence as string[])[2] = "H";
     },
-    {
-      onPending: (info) => {
-        pendingCalls.push({
-          completedSteps: info.completedSteps,
-          totalSteps: info.totalSteps,
-          nextKey: info.nextKey,
-        });
-      },
-    },
-  );
-
-  fireKey("g");
-  clock.tick(0);
-
-  assert.strictEqual(pendingCalls.length, 1, "Pending callback fired after first key");
-  assert.strictEqual(pendingCalls[0]!.completedSteps, 1, "1 step completed");
-  assert.strictEqual(pendingCalls[0]!.totalSteps, 3, "3 total steps");
-  assert.strictEqual(pendingCalls[0]!.nextKey, "E", "Next key is E");
-});
-
-QUnit.test("Pending callback error does not crash", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  const throwingPending = () => {
-    throw new Error("Intentional pending callback error");
-  };
-
-  manager.register(
-    "G E",
-    () => {
-      called = true;
-    },
-    { onPending: throwingPending },
-  );
-
-  fireKey("g");
-  clock.tick(50);
-  fireKey("e");
-
-  assert.ok(called, "Sequence still completes when pending callback throws");
-
-  let secondCalled = false;
-  manager.register(
-    "H I",
-    () => {
-      secondCalled = true;
-    },
-    { onPending: throwingPending },
-  );
-
-  fireKey("h");
-  clock.tick(50);
-  fireKey("i");
-
-  assert.ok(secondCalled, "Manager remains operational after pending callback error");
-});
-
-QUnit.test("Sequences are suppressed in input elements by default (auto)", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register("G E", () => {
-    called = true;
   });
+  fireKey("g");
+  fireKey("e");
+  fireKey("x");
+  assert.deepEqual(calls, ["G E X 1/3 → E", "G E X 2/3 → X", "complete"]);
+});
 
+QUnit.test("a throwing progress callback still allows completion and other sequences", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  manager.register("G E", () => calls.push("editor"), {
+    onPending: () => {
+      calls.push("pending");
+      throw new Error("Cannot display hint");
+    },
+  });
+  manager.register("H I", () => calls.push("inbox"));
+  for (const key of ["g", "e", "h", "i"]) fireKey(key);
+  assert.deepEqual(calls, ["pending", "editor", "inbox"]);
+});
+
+QUnit.test("input policy applies to the first step, including after a live update", (assert) => {
   const input = document.createElement("input");
-  input.type = "text";
-  fixture.appendChild(input);
-
+  fixture.append(input);
+  const action = sinon.spy();
+  const pending = sinon.spy();
+  const handle = createHotkeyManager().register("G E", action, { onPending: pending });
   fireKeyOn(input, "g");
-  clock.tick(50);
-  fireKeyOn(input, "e");
+  fireKey("e");
+  assert.ok(pending.notCalled);
+  assert.ok(action.notCalled);
 
-  assert.notOk(called, "Sequence suppressed when input is focused");
+  handle.setOptions({ ignoreInputs: false });
+  fireKeyOn(input, "g");
+  fireKeyOn(input, "e");
+  assert.ok(pending.calledOnce);
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("ignoreInputs: false allows sequences in input elements", (assert) => {
@@ -358,23 +335,18 @@ QUnit.test("ignoreInputs: false allows sequences in input elements", (assert) =>
   assert.ok(called, "Plain-key sequence G E fired inside input with ignoreInputs: false");
 });
 
-QUnit.test("Mid-sequence input focus drops matches with ignoreInputs", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register("G E", () => {
-    called = true;
-  });
-
+QUnit.test("moving to an input for the last step discards the pending sequence", (assert) => {
   const input = document.createElement("input");
-  input.type = "text";
-  fixture.appendChild(input);
-
+  fixture.append(input);
+  const action = sinon.spy();
+  createHotkeyManager().register("G E", action);
   fireKey("g");
-  clock.tick(50);
   fireKeyOn(input, "e");
-
-  assert.notOk(called, "Sequence dropped when focus moves to input mid-sequence");
+  fireKey("e");
+  assert.ok(action.notCalled, "Leaving the field does not revive progress");
+  fireKey("g");
+  fireKey("e");
+  assert.ok(action.calledOnce);
 });
 
 // ──────────────────────────────────────────────
@@ -477,83 +449,34 @@ QUnit.test("preventDefault: false does not prevent default on final key", (asser
   assert.notOk(event.defaultPrevented, "Default not prevented on final key");
 });
 
-QUnit.test("stopPropagation: false allows propagation on final key", (assert) => {
+QUnit.test("the final callback sees the configured propagation and default flags", (assert) => {
   const manager = createHotkeyManager();
-  let propagated = false;
-
-  // Gate on the final key: intermediate keys never call stopPropagation, so
-  // tracking any keydown would be satisfied by the "g" event regardless.
-  const listener = (e: KeyboardEvent) => {
-    if (e.key === "e") propagated = true;
-  };
-  document.addEventListener("keydown", listener);
-
-  manager.register("G E", () => {}, { stopPropagation: false });
-
-  fireKey("g");
-  clock.tick(50);
+  const flags: boolean[] = [];
+  manager.register("G E", (event) => flags.push(event.cancelBubble, event.defaultPrevented), {
+    stopPropagation: false,
+  });
+  assert.notOk(fireKey("g").defaultPrevented, "a prefix stays available");
   fireKey("e");
-
-  assert.ok(propagated, "Event propagated on final key");
-  document.removeEventListener("keydown", listener);
+  assert.deepEqual(flags, [false, true]);
 });
 
 // ──────────────────────────────────────────────
 // setOptions
 // ──────────────────────────────────────────────
 
-QUnit.test("setOptions: toggle enabled off", (assert) => {
+QUnit.test("leaving and reentering the same scope requires a fresh prefix", (assert) => {
   const manager = createHotkeyManager();
-  let called = false;
-
-  const handle = manager.register("G E", () => {
-    called = true;
-  });
-
-  handle.setOptions({ enabled: false });
-
-  fireKey("g");
-  clock.tick(50);
-  fireKey("e");
-  assert.notOk(called, "Sequence does not fire when disabled via setOptions");
-});
-
-QUnit.test("setOptions: disabling mid-sequence drops pending match", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  const handle = manager.register("G E", () => {
-    called = true;
-  });
-
-  fireKey("g");
-  handle.setOptions({ enabled: false });
-
-  clock.tick(50);
-  fireKey("e");
-  assert.notOk(called, "Disabled sequence does not complete when already pending");
-});
-
-QUnit.test("Scope change mid-sequence drops pending match", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "G E",
-    () => {
-      called = true;
-    },
-    { scope: "editor" },
-  );
-
+  const action = sinon.spy();
+  manager.register("G E", action, { scope: "editor" });
   manager.pushScope("editor");
   fireKey("g");
-
   manager.popScope("editor");
-
-  clock.tick(50);
+  manager.pushScope("editor");
   fireKey("e");
-  assert.notOk(called, "Sequence does not complete after leaving its scope");
+  assert.ok(action.notCalled);
+  fireKey("g");
+  fireKey("e");
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("setOptions: throws on unregistered handle", (assert) => {
@@ -617,46 +540,16 @@ QUnit.test("setOptions: passing onPending: null clears previous callback", (asse
   assert.strictEqual(pendingCount, 1, "Cleared onPending no longer fires after setOptions({ onPending: null })");
 });
 
-QUnit.test("setOptions: update stopPropagation", (assert) => {
+QUnit.test("setOptions changes propagation on the completing key", (assert) => {
   const manager = createHotkeyManager();
-  let finalKeyPropagated = false;
-
-  // Gate on the final key: intermediate keys never call stopPropagation, so
-  // tracking any keydown would be satisfied by the "g" event regardless.
-  const listener = (e: KeyboardEvent) => {
-    if (e.key === "e") finalKeyPropagated = true;
-  };
-  document.addEventListener("keydown", listener);
-
-  const handle = manager.register("G E", () => {});
-  handle.setOptions({ stopPropagation: false });
-
+  const stopped: boolean[] = [];
+  const handle = manager.register("G E", (event) => stopped.push(event.cancelBubble));
   fireKey("g");
-  clock.tick(50);
   fireKey("e");
-
-  assert.ok(finalKeyPropagated, "Final key propagates after setOptions({ stopPropagation: false })");
-  document.removeEventListener("keydown", listener);
-});
-
-QUnit.test("setOptions: update ignoreInputs", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  const handle = manager.register("G E", () => {
-    called = true;
-  });
-
-  const input = document.createElement("input");
-  input.type = "text";
-  fixture.appendChild(input);
-
-  handle.setOptions({ ignoreInputs: false });
-
-  fireKeyOn(input, "g");
-  clock.tick(50);
-  fireKeyOn(input, "e");
-  assert.ok(called, "Plain-key sequence fires in input after setOptions({ ignoreInputs: false })");
+  fireKey("g");
+  handle.setOptions({ stopPropagation: false });
+  fireKey("e");
+  assert.deepEqual(stopped, [true, false], "a propagation update keeps the pending prefix");
 });
 
 QUnit.test("setOptions: update onPending", (assert) => {
@@ -724,6 +617,7 @@ QUnit.test("getRegistrations and getRegistrationsForScope report every field of 
 
   const expected = {
     id: handle.id,
+    overrideNative: false,
     hotkey: "g i",
     normalizedHotkey: "G I",
     scope: "main",
@@ -827,141 +721,53 @@ QUnit.test("Handle exposes sequence, scope, and description", (assert) => {
 // enabled() callback error handling
 // ──────────────────────────────────────────────
 
-QUnit.test("enabled function throwing: sequence does not start", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "G E",
-    () => {
-      called = true;
-    },
-    {
-      enabled: () => {
-        throw new Error("Intentional enabled() error");
-      },
-    },
-  );
-
+QUnit.test("a failed predicate on the first step cannot start a sequence", (assert) => {
+  const action = sinon.spy();
+  const pending = sinon.spy();
+  const enabled = sinon.stub().throws("unavailable");
+  createHotkeyManager().register("G E", action, { enabled, onPending: pending });
   fireKey("g");
-  clock.tick(50);
+  assert.ok(enabled.calledOnce);
+  assert.ok(pending.notCalled);
+  enabled.returns(true);
   fireKey("e");
-  assert.notOk(called, "Sequence not started when enabled() throws");
+  assert.ok(action.notCalled);
+  fireKey("g");
+  fireKey("e");
+  assert.ok(action.calledOnce);
 });
 
-// ──────────────────────────────────────────────
-// suppressInPopups
-// ──────────────────────────────────────────────
-
-QUnit.test("suppressInPopups: suppresses sequence when popup is open", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "G I",
-    () => {
-      called = true;
-    },
-    { suppressInPopups: true },
-  );
-
+QUnit.test("a popup blocks new prefixes by default and a live opt-out permits them", (assert) => {
+  const action = sinon.spy();
+  const pending = sinon.spy();
+  const handle = createHotkeyManager().register("G I", action, { onPending: pending });
   stubPopupOpen(sandbox, true);
-
   fireKey("g");
-  clock.tick(50);
   fireKey("i");
-
-  assert.notOk(called, "Sequence suppressed when popup is open");
-});
-
-QUnit.test("suppressInPopups: true (default) suppresses sequence when popup is open", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register("G I", () => {
-    called = true;
-  });
-
-  stubPopupOpen(sandbox, true);
-
-  fireKey("g");
-  clock.tick(50);
-  fireKey("i");
-
-  assert.notOk(called, "Sequence suppressed with popup open (default suppressInPopups: true)");
-});
-
-QUnit.test("suppressInPopups: false fires sequence even with popup open", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "G I",
-    () => {
-      called = true;
-    },
-    { suppressInPopups: false },
-  );
-
-  stubPopupOpen(sandbox, true);
-
-  fireKey("g");
-  clock.tick(50);
-  fireKey("i");
-
-  assert.ok(called, "Sequence fires with popup open when suppressInPopups is false");
-});
-
-QUnit.test("suppressInPopups: mid-sequence popup opening drops the match", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-  let popupOpen = false;
-
-  manager.register(
-    "G I",
-    () => {
-      called = true;
-    },
-    { suppressInPopups: true },
-  );
-
-  stubPopupOpen(sandbox).callsFake(() => popupOpen);
-
-  // First key with popup closed
-  fireKey("g");
-  clock.tick(50);
-
-  // Open popup before second key
-  popupOpen = true;
-  fireKey("i");
-
-  assert.notOk(called, "Sequence dropped when popup opens mid-sequence");
-});
-
-QUnit.test("suppressInPopups: setOptions updates suppression", (assert) => {
-  const manager = createHotkeyManager();
-  let count = 0;
-
-  const handle = manager.register(
-    "G I",
-    () => {
-      count++;
-    },
-    { suppressInPopups: true },
-  );
-
-  stubPopupOpen(sandbox, true);
-
-  fireKey("g");
-  clock.tick(50);
-  fireKey("i");
-  assert.strictEqual(count, 0, "Sequence suppressed with popup open");
-
+  assert.ok(pending.notCalled);
+  assert.ok(action.notCalled);
   handle.setOptions({ suppressInPopups: false });
   fireKey("g");
-  clock.tick(50);
   fireKey("i");
-  assert.strictEqual(count, 1, "Sequence fires after setOptions({ suppressInPopups: false })");
+  assert.ok(pending.calledOnce);
+  assert.ok(action.calledOnce);
+});
+
+QUnit.test("a popup opening between steps cancels only the protected sequence", (assert) => {
+  const manager = createHotkeyManager();
+  const popup = stubPopupOpen(sandbox);
+  const calls: string[] = [];
+  manager.register("G I", () => calls.push("page"), { suppressInPopups: true });
+  manager.register("G I", () => calls.push("dialog"), { suppressInPopups: false });
+
+  fireKey("g");
+  popup.returns(true);
+  fireKey("i");
+  assert.deepEqual(calls, ["dialog"]);
+  popup.returns(false);
+  fireKey("g");
+  fireKey("i");
+  assert.deepEqual(calls, ["dialog", "page"]);
 });
 
 QUnit.test(
@@ -990,32 +796,277 @@ QUnit.test(
   },
 );
 
-QUnit.test("onPending: a sibling sequence starts when no callback destroys the manager", (assert) => {
+QUnit.test("destroying the manager during a progress callback skips remaining notifications", (assert) => {
   const manager = createHotkeyManager();
-  let pendingB = 0;
-  manager.register("g i", () => {}, { onPending: () => {} });
-  manager.register("g h", () => {}, {
-    onPending: () => {
-      pendingB++;
+  const events: string[] = [];
+  manager.register("G X I", () => {}, {
+    onPending: ({ completedSteps }) => {
+      events.push("first " + completedSteps);
+      if (completedSteps === 2) manager.destroy();
     },
   });
-
+  const sibling = manager.register("G X H", () => {}, {
+    onPending: ({ completedSteps }) => events.push("second " + completedSteps),
+  });
   fireKey("g");
-
-  assert.strictEqual(pendingB, 1, "b is notified on g");
+  fireKey("x");
+  assert.notOk(sibling.isActive);
+  assert.deepEqual(events, ["first 1", "second 1", "first 2"]);
 });
 
-QUnit.test("onPending: destroying the manager from onPending stops sibling sequences", (assert) => {
+// ──────────────────────────────────────────────
+// One keypress stays stable across callbacks
+// ──────────────────────────────────────────────
+
+QUnit.test("A step after the deadline misses even when the expiry timer has not run", (assert) => {
   const manager = createHotkeyManager();
-  let pendingB = 0;
-  manager.register("g i", () => {}, { onPending: () => manager.destroy() });
-  manager.register("g h", () => {}, {
-    onPending: () => {
-      pendingB++;
+  const now = sandbox.stub(performance, "now").returns(0);
+  let count = 0;
+  manager.register(
+    "G I",
+    () => {
+      count++;
+    },
+    { timeout: 15 },
+  );
+
+  fireKey("g");
+  // Advance monotonic time without running any timers or moving the system clock.
+  now.returns(15);
+  fireKey("i");
+  assert.strictEqual(count, 0, "the deadline is exclusive, even before the timer runs");
+
+  fireKey("g");
+  now.returns(29);
+  fireKey("i");
+  assert.strictEqual(count, 1, "I within the deadline still completes");
+});
+
+QUnit.test("enabling a sequence in a chord callback takes effect on the next press", (assert) => {
+  const manager = createHotkeyManager();
+  let count = 0;
+  const sequence = manager.register("G I", () => count++, { enabled: false });
+  const chord = manager.register("G", () => sequence.setOptions({ enabled: true }));
+  fireKey("g");
+  fireKey("i");
+  assert.strictEqual(count, 0);
+  chord.unregister();
+  fireKey("g");
+  fireKey("i");
+  assert.strictEqual(count, 1);
+});
+
+QUnit.test("overlapping prefixes evaluate one enabled predicate per press", (assert) => {
+  const manager = createHotkeyManager();
+  let reads = 0;
+  let count = 0;
+  manager.register("G G I", () => count++, {
+    enabled: () => {
+      reads++;
+      return true;
+    },
+  });
+  fireKey("g");
+  fireKey("g");
+  fireKey("i");
+  assert.strictEqual(count, 1);
+  assert.strictEqual(reads, 3);
+});
+
+QUnit.test("setOptions: disable and re-enable without a keypress drops pending progress", (assert) => {
+  const manager = createHotkeyManager();
+  let count = 0;
+  const handle = manager.register("G I", () => {
+    count++;
+  });
+
+  fireKey("g");
+  handle.setOptions({ enabled: false });
+  handle.setOptions({ enabled: true });
+  fireKey("i");
+  assert.strictEqual(count, 0, "I does not resume progress made before the disable");
+
+  fireKey("g");
+  fireKey("i");
+  assert.strictEqual(count, 1, "A fresh G I completes after re-enabling");
+});
+
+for (const removeOn of ["first", "last"]) {
+  QUnit.test(`a predicate can unregister the sequence on its ${removeOn} step`, (assert) => {
+    const manager = createHotkeyManager();
+    const pending = sinon.spy();
+    const action = sinon.spy();
+    let step = "first";
+    const handle = manager.register("G I", action, {
+      enabled: () => {
+        if (step === removeOn) handle.unregister();
+        return true;
+      },
+      onPending: pending,
+    });
+    fireKey("g");
+    step = "last";
+    fireKey("i");
+    assert.notOk(handle.isActive, "The predicate ran and removed the sequence");
+    assert.strictEqual(pending.callCount, removeOn === "first" ? 0 : 1);
+    assert.ok(action.notCalled);
+  });
+}
+
+QUnit.test("A sequence registered by an enabled predicate does not start on the same key", (assert) => {
+  const manager = createHotkeyManager();
+  let hCount = 0;
+  let hPending = 0;
+  let added = false;
+  manager.register("G I", () => {}, {
+    enabled: () => {
+      if (!added) {
+        added = true;
+        manager.register(
+          "G H",
+          () => {
+            hCount++;
+          },
+          {
+            onPending: () => {
+              hPending++;
+            },
+          },
+        );
+      }
+      return true;
     },
   });
 
   fireKey("g");
+  assert.strictEqual(hPending, 0, "G H reports no progress on the G that registered it");
+  fireKey("h");
+  assert.strictEqual(hCount, 0, "G H does not complete from that G");
 
-  assert.strictEqual(pendingB, 0, "b is not notified after the manager was destroyed");
+  fireKey("g");
+  fireKey("h");
+  assert.strictEqual(hCount, 1, "G H completes on the next press");
+});
+
+QUnit.test("a sibling predicate can disable a sequence that just matched its prefix", (assert) => {
+  const manager = createHotkeyManager();
+  const action = sinon.spy();
+  const pending = sinon.spy();
+  const first = manager.register("G I", action, { onPending: pending });
+  const sibling = manager.register("G H", () => {}, {
+    enabled: () => {
+      first.setOptions({ enabled: false });
+      return true;
+    },
+  });
+  fireKey("g");
+  assert.ok(pending.notCalled);
+  sibling.unregister();
+  first.setOptions({ enabled: true });
+  fireKey("i");
+  assert.ok(action.notCalled, "The disabled prefix is gone");
+  fireKey("g");
+  fireKey("i");
+  assert.ok(pending.calledOnce);
+  assert.ok(action.calledOnce);
+});
+
+QUnit.test("a progress callback can reset the whole press before later notifications", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  const first = manager.register("G I", () => calls.push("inbox"), {
+    onPending: () => {
+      calls.push("reset");
+      manager.suspendDispatch().release();
+    },
+  });
+  manager.register("G H", () => calls.push("help"), { onPending: () => calls.push("pending") });
+  fireKey("g");
+  fireKey("h");
+  first.unregister();
+  fireKey("g");
+  fireKey("h");
+  assert.deepEqual(calls, ["reset", "pending", "help"]);
+});
+
+QUnit.test("a reset during an intermediate predicate discards progress for that press", (assert) => {
+  const manager = createHotkeyManager();
+  let active = true;
+  const calls: string[] = [];
+  manager.register("X G I", () => calls.push("done"), {
+    enabled: () => {
+      if (!active) manager.suspendDispatch().release();
+      return true;
+    },
+    onPending: ({ nextKey }) => calls.push(nextKey),
+  });
+  fireKey("x");
+  active = false;
+  fireKey("g");
+  active = true;
+  fireKey("i");
+  for (const key of ["x", "g", "i"]) fireKey(key);
+  assert.deepEqual(calls, ["G", "G", "I", "done"]);
+});
+
+QUnit.test("destruction inside a predicate invalidates the handle and stops the entire press", (assert) => {
+  const manager = createHotkeyManager();
+  const action = sinon.spy();
+  const pending = sinon.spy();
+  const handle = manager.register("G I", action, {
+    onPending: pending,
+    enabled: () => {
+      manager.destroy();
+      return true;
+    },
+  });
+  assert.ok(handle.isActive);
+  fireKey("g");
+  fireKey("i");
+  assert.notOk(handle.isActive);
+  assert.ok(pending.notCalled);
+  assert.ok(action.notCalled);
+});
+
+QUnit.test("an active continuation can beat a longer global sequence that started earlier", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  manager.register("X G I", () => calls.push("global"));
+  manager.register("G I", () => calls.push("local"), { scope: "editor" });
+  const scope = manager.pushScope("editor");
+  for (const key of ["x", "g", "i"]) fireKey(key);
+  scope.release();
+  for (const key of ["x", "g", "i"]) fireKey(key);
+  assert.deepEqual(calls, ["local", "global"]);
+});
+
+QUnit.test("completion reports the final chord and protects its parsed modifiers", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  manager.register("G Ctrl+K Shift+S", (_event, { parsedHotkey }) => {
+    calls.push([...parsedHotkey.modifiers, parsedHotkey.key].join("+"));
+    parsedHotkey.key = "H";
+    (parsedHotkey.modifiers as CanonicalModifier[]).push("Control");
+  });
+  for (let i = 0; i < 2; i++) {
+    fireKey("g");
+    fireKey("k", { ctrlKey: true });
+    fireKey("S", { shiftKey: true });
+  }
+  assert.deepEqual(calls, ["Shift+S", "Shift+S"]);
+  assert.strictEqual(manager.getRegistrations()[0]?.normalizedHotkey, "G Control+K Shift+S");
+});
+
+QUnit.test("scoped introspection does not evaluate unrelated sequence predicates", (assert) => {
+  const manager = createHotkeyManager();
+  const unrelated = sinon.stub().returns(true);
+  manager.register("G I", () => {}, { scope: "editor" });
+  manager.register("G S", () => {}, { scope: "settings", enabled: unrelated });
+  assert.deepEqual(
+    manager.getRegistrationsForScope("editor").map((reg) => reg.hotkey),
+    ["G I"],
+  );
+  assert.ok(unrelated.notCalled);
+  manager.getRegistrations();
+  assert.ok(unrelated.calledOnce);
 });

@@ -1,44 +1,58 @@
-/**
- * Shared test utilities for dispatching keyboard events.
- */
-
 import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-import type { Platform } from "ui5/hotkeys/library";
+import { ConflictBehavior, GLOBAL_SCOPE, Platform } from "ui5/hotkeys/library";
+import { parseHotkey } from "ui5/hotkeys/parse";
+import type { HotkeyRegistration, ResolvedHotkeyOptions } from "ui5/hotkeys/internal/types";
 
-function buildKeyEvent(type: "keydown" | "keyup", key: string, options?: Partial<KeyboardEvent>): KeyboardEvent {
-  const event = new KeyboardEvent(type, {
-    key,
-    bubbles: true,
-    cancelable: true,
-    ctrlKey: options?.ctrlKey ?? false,
-    shiftKey: options?.shiftKey ?? false,
-    altKey: options?.altKey ?? false,
-    metaKey: options?.metaKey ?? false,
-    repeat: options?.repeat ?? false,
-  });
-  if (options?.code !== undefined) {
-    Object.defineProperty(event, "code", { value: options.code, writable: false });
-  }
-  if (options?.location !== undefined) {
-    Object.defineProperty(event, "location", { value: options.location, writable: false });
-  }
-  return event;
+export function makeRegistration(
+  id: string,
+  hotkey = "Escape",
+  overrides: Partial<ResolvedHotkeyOptions> = {},
+): HotkeyRegistration {
+  return {
+    id,
+    revision: 0,
+    overrideNative: false,
+    active: true,
+    hotkey,
+    normalizedHotkey: hotkey,
+    parsedHotkey: parseHotkey(hotkey, Platform.Windows),
+    callback: () => {},
+    options: {
+      enabled: true,
+      preventDefault: true,
+      stopPropagation: true,
+      ignoreInputs: "auto",
+      scope: GLOBAL_SCOPE,
+      description: "",
+      ignoreRepeat: true,
+      suppressInPopups: false,
+      conflictBehavior: ConflictBehavior.Warn,
+      target: null,
+      ...overrides,
+    },
+  };
 }
 
-/**
- * Create and dispatch a keydown event on document.
- */
-export function fireKey(key: string, options?: Partial<KeyboardEvent>): KeyboardEvent {
-  const event = buildKeyEvent("keydown", key, options);
-  document.dispatchEvent(event);
-  return event;
+/** Simulate one optional runtime dependency while forwarding all other module lookups. */
+export function stubOptionalModule(sandbox: sinon.SinonSandbox, name: string, value: unknown): void {
+  // Only the global loader can answer whether a module is already available.
+  // ui5lint-disable-next-line no-globals
+  sandbox.stub(sap.ui, "require").callThrough().withArgs(name).returns(value);
+}
+
+function buildKeyEvent(type: "keydown" | "keyup", key: string, options?: KeyboardEventInit): KeyboardEvent {
+  return new KeyboardEvent(type, { bubbles: true, cancelable: true, ...options, key });
+}
+
+export function fireKey(key: string, options?: KeyboardEventInit): KeyboardEvent {
+  return fireKeyOn(document, key, options);
 }
 
 /**
  * Dispatch a keydown event on a specific element.
- * The HotkeyManager's capture-phase listener sees the correct composedPath target.
+ * Both phases of the dispatcher see the correct composed path.
  */
-export function fireKeyOn(target: EventTarget, key: string, options?: Partial<KeyboardEvent>): KeyboardEvent {
+export function fireKeyOn(target: EventTarget, key: string, options?: KeyboardEventInit): KeyboardEvent {
   const event = buildKeyEvent("keydown", key, options);
   target.dispatchEvent(event);
   return event;
@@ -47,23 +61,17 @@ export function fireKeyOn(target: EventTarget, key: string, options?: Partial<Ke
 /**
  * Dispatch a keyup event on document.
  */
-export function fireKeyUp(key: string, options?: Partial<KeyboardEvent>): void {
+export function fireKeyUp(key: string, options?: KeyboardEventInit): void {
   const event = buildKeyEvent("keyup", key, options);
   document.dispatchEvent(event);
 }
 
-/**
- * A KeyboardEvent that reports `isTrusted: true`, which a real event cannot be made to do.
- * Feed it to `KeyStateTracker.processKeyDown`/`processKeyUp`; `altGraph` sets `getModifierState("AltGraph")`.
- */
-export function trustedKeyEvent(
-  key: string,
-  options: Partial<KeyboardEvent> & { altGraph?: boolean } = {},
-): KeyboardEvent {
+/** Only direct tracker tests need to simulate the read-only isTrusted flag. */
+export function trustedKeyEvent(key: string, options: KeyboardEventInit = {}): KeyboardEvent {
   return new Proxy(buildKeyEvent("keydown", key, options), {
     get(target, prop) {
       if (prop === "isTrusted") return true;
-      if (prop === "getModifierState") return (keyArg: string) => keyArg === "AltGraph" && options.altGraph === true;
+      if (prop === "getModifierState") return target.getModifierState.bind(target);
       return Reflect.get(target, prop, target);
     },
   });
@@ -83,12 +91,7 @@ let _testManager: HotkeyManager | null = null;
  * Safe to call when no instance exists or when already destroyed.
  */
 export function destroyHotkeyManager(): void {
-  if (!_testManager) return;
-  try {
-    _testManager.destroy();
-  } catch {
-    // Already destroyed
-  }
+  _testManager?.destroy();
   _testManager = null;
 }
 

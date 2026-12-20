@@ -1,0 +1,3 @@
+{
+  "tiles": [{ "semanticObject": "DemoApp", "action": "display", "rootPath": "./" }]
+}

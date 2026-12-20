@@ -31,35 +31,38 @@ npm run build:kiosk-webc
 npm run start -w packages/demo-app
 ```
 
-### Three UI5 configurations
+### UI5 configurations
 
-The app ships one `ui5.yaml` per way it runs. The two SAPUI5 ones exist because the Fiori Launchpad shell (`sap.ushell`) is not part of OpenUI5.
+| Config                         | Runtime         | Used by                                                                           |
+| ------------------------------ | --------------- | --------------------------------------------------------------------------------- |
+| [ui5.yaml](./ui5.yaml)         | OpenUI5 1.149.0 | `npm start` and `npm run build:demo` for the standalone app                       |
+| [ui5-flp.yaml](./ui5-flp.yaml) | SAPUI5 1.154.0  | `npm run start:flp`, `npm run test:kiosk:e2e:flp` and the self-hosted Pages build |
 
-| Config           | Framework      | Used by                                           | What it serves or builds                                                                                      |
-| ---------------- | -------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `ui5.yaml`       | OpenUI5        | `npm start`, `npm run build:demo`                 | The standalone app at `index.html`                                                                            |
-| `ui5-flp.yaml`   | SAPUI5 1.149.0 | `npm run start:flp`, `npm run test:kiosk:e2e:flp` | The app inside a launchpad sandbox that `@sap-ux/preview-middleware` generates at `/test/flp.html`            |
-| `ui5-pages.yaml` | SAPUI5 1.149.0 | `npm run build:pages`, the Deploy Pages workflow  | A self-hosted build: `ui5 build --all` bundles the UI5 runtime and the shell into `dist/`, next to `flp.html` |
-
-The first run of either SAPUI5 config downloads the framework into `~/.ui5`, which takes minutes.
+The launchpad needs `sap.ushell`. Only the FLP configuration includes it. The sandbox provider is available from SAPUI5 1.147 and its URL tiles from 1.150. The standalone app stays on OpenUI5 1.149 and the libraries retain their 1.136 baseline. The first run downloads the framework into `~/.ui5`.
 
 ### Fiori Launchpad sandbox
 
 ```bash
-npm run build:kiosk-webc
 npm run start:flp
 ```
 
-Unlike `npm start`, `start:flp` does not build the web component first, hence the first command. It opens `http://localhost:8080/test/flp.html`, a launchpad with a tile for this app. The same sandbox hosts the kiosk keyboard's FLP lifecycle suite, which leaves the app for the launchpad home and re-enters it through the tile to check that customized keyboard labels reset.
+The root command builds the web component and opens [the sandbox](http://localhost:8080/flp.html). The previous `/test/flp.html` URL forwards shell parameters and app routes. To open the sequences example directly, use [DemoApp-display](http://localhost:8080/flp.html#DemoApp-display&/hotkeys/sequences).
+
+Development, Playwright and Pages all load [flp.html](./webapp/flp.html). It starts the sandbox provider before Core. The provider reads [fioriSandboxAppConfig.json](./webapp/fioriSandboxAppConfig.json), loads the app manifest and starts the shell. The sandbox owns renderer creation.
+
+**Why keep `SandboxBootTask.js`?** SAPUI5 1.154 marks this script deprecated for the transition to manifest-based boot, while its 1.x sandbox sample still runs it before Core. With only `data-sap-ui-boot-manifest`, the 1.154 bootstrap loaded Core and never requested the sandbox manifest. Recheck that behavior before removing the script on a major UI5 upgrade.
+
+The [root view](./webapp/view/App.view.xml) uses `sap.m.NavContainer` for routing. The launchpad supplies the shell. The [standalone host](./webapp/index.html) supplies the viewport height. UI5 owns both JSON models through the [manifest](./webapp/manifest.json). The [lifecycle checks](../../docs/specs/2026-12-19-hotkeys-lifecycle-adversarial-hypotheses.md#retained-references) explain how these choices affect cleanup.
+
+[Component.ts](./webapp/Component.ts) creates one manager, forwards the activation and suspension hooks and releases the manager on exit. The [FLP tests](../kiosk-keyboard/test/e2e/flp-hotkeys.spec.ts) exercise shell focus, native Alt+H, a UI5 Save command, dialogs, menus, recreation and both retention contracts. Keep-alive is enabled only in the relevant test scenarios.
 
 ### GitHub Pages build
 
 ```bash
 npm run build:pages
-npm run build:demo-page -w packages/kiosk-keyboard-webc
 ```
 
-`build:pages` builds the libraries, then the app through `ui5-pages.yaml`, then trims the output with `tools/trim-pages-dist.mjs` from roughly 525 MB to 140 MB. `webapp/flp.html` (with `flp-config.js` and `flp-init.js`) is the launchpad for that artifact, static where the sandbox above is generated per request, so it runs from a plain file server. The second command builds the framework-free web component page the launchpad's "Raw Web Components Demo" tile opens. The [Deploy Pages workflow](../../.github/workflows/deploy-pages.yml) runs both on pushes to `main` and assembles `_site/` from `dist/` and `kiosk-keyboard-webc/demo-dist/`.
+The build bundles SAPUI5 and the workspace libraries with `ui5 build --all`, [trims the runtime](../../tools/trim-pages-dist.mjs) and [adds the standalone web component demo and its URL tile](../../tools/add-pages-webc-demo.mjs). Serve `packages/demo-app/dist/` from a static host and open `flp.html`. The [Deploy Pages workflow](../../.github/workflows/deploy-pages.yml) copies this directory into `_site/` and makes the launchpad the site entry point.
 
 ## Purpose
 
@@ -74,13 +77,13 @@ This app is a scenario catalog for keyboard-heavy UX in UI5. It shows:
 
 ### Main View (`#/`)
 
-Welcome page with navigation list to every demo scenario. The two truly global shortcuts (`Mod+S`, `Escape`) are registered on the owner Component and are active on every page; everything else lives on dedicated routes below.
+The main page links to each scenario. The [component](./webapp/Component.ts) registers `Mod+S` and Escape as global fallbacks for unclaimed app keys. Controllers register route-specific actions on the same manager. Native launchpad actions, UI5 commands and focused controls have priority.
 
 ### Detail View (`#/detail`)
 
 - Same key, different scope behavior (`F5` in `detail` scope)
 - Scoped back navigation shortcut (`Mod+B`)
-- `HotkeyRecorder` flow for capture/cancel/clear recording
+- Reuse one `HotkeyRecorder` for the view. Leaving the route cancels recording and view exit destroys it.
 
 ### Hotkeys Hub (`#/hotkeys`)
 
@@ -89,12 +92,12 @@ Landing page linking to the dedicated hotkeys demos.
 ### Sequences (`#/hotkeys/sequences`)
 
 - Two-step command sequences with pending-state feedback
-- Focused demo page for `HotkeyManager.register()` sequence behavior
+- A checkbox to disable letter shortcuts and discard pending progress
 
 ### Target Bubbling (`#/hotkeys/target-bubbling`)
 
-- Nested targets with innermost-wins matching
-- `stopPropagation` behavior for scoped target handlers
+- The [controller](./webapp/controller/HotkeysTargetBubble.controller.ts) registers Escape once per target. Each resolver reads the current control DOM, so the bindings survive rerendering.
+- Escape in the input runs the inner action. The button runs the outer action. Focus elsewhere on the page runs the route fallback.
 
 ### Conflict Behavior (`#/hotkeys/conflict`)
 
@@ -106,7 +109,7 @@ Landing page linking to the dedicated hotkeys demos.
 ### Combined Page (`#/integration`)
 
 - Combined page showing `ui5.hotkeys` and `ui5.kiosk` together in one flow
-- Demonstrates shortcut-driven focus plus virtual keyboard interaction on the same page
+- Save validates the latest input through the same action for the button and Mod+S. The app keeps the saved value in memory and leaves focus in the field on a keyboard save.
 
 ## Kiosk Keyboard Scenarios
 

@@ -1,4 +1,4 @@
-import { lookupModifierAlias, MODIFIER_KEYS, MODIFIER_ORDER, normalizeKeyName } from "./constants";
+import { isNonActionKeyEvent, lookupModifierAlias, MODIFIER_ORDER, normalizeKeyName } from "./constants";
 import { Platform } from "../library";
 import { detectPlatform, resolveModifier } from "./platform";
 import type { CanonicalModifier, ParsedHotkey } from "../types";
@@ -35,28 +35,17 @@ export function parseSequenceSteps(hotkey: string): string[] | null {
  * @since 0.1.0
  */
 export function parseHotkey(hotkey: string, platform?: Platform): ParsedHotkey {
-  if (!hotkey?.trim()) {
+  const trimmed = hotkey?.trim();
+  if (!trimmed) {
     throw new Error("Hotkey string must not be empty");
   }
 
   const p = platform ?? detectPlatform();
 
-  const rawParts = hotkey.split("+").map((part) => part.trim());
-  let parts: string[] = rawParts;
-  let trailingPlusKey = false;
-
-  // Standalone plus key: "+"
-  if (rawParts.length === 2 && rawParts[0] === "" && rawParts[1] === "") {
-    parts = [];
-    trailingPlusKey = true;
-  } else if (rawParts.length >= 3 && rawParts.at(-1) === "" && rawParts.at(-2) === "") {
-    // Plus key with modifiers: "Ctrl++", "Ctrl+Shift++"
-    parts = rawParts.slice(0, -2);
-    trailingPlusKey = true;
-    if (parts.some((part) => part === "")) {
-      throw new Error(`Invalid hotkey "${hotkey}": malformed "+" separators`);
-    }
-  } else if (rawParts.some((part) => part === "")) {
+  const trailingPlusKey = trimmed === "+" || trimmed.endsWith("++");
+  const body = trimmed === "+" ? "" : trailingPlusKey ? trimmed.slice(0, -2) : trimmed;
+  const parts = trimmed === "+" ? [] : body.split("+").map((part) => part.trim());
+  if (parts.some((part) => part === "")) {
     throw new Error(`Invalid hotkey "${hotkey}": malformed "+" separators`);
   }
 
@@ -139,11 +128,10 @@ export function formatParsed(parsed: ParsedHotkey): string {
  * @since 0.1.0
  */
 export function keyboardEventToHotkey(event: KeyboardEvent): string | null {
-  const key = event.key;
-
-  if (!key || key === "Unidentified" || MODIFIER_KEYS.has(key)) {
+  if (isNonActionKeyEvent(event) || event.key === "Dead") {
     return null;
   }
+  const key = event.key;
 
   const modifierFlags = {
     Control: event.ctrlKey,

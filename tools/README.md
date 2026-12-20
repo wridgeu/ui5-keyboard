@@ -102,15 +102,14 @@ Unit tests live in `stage-dist-package.test.mjs` and run under `npm run test:lin
 
 ## `check-package-smoke.mjs`
 
-End-to-end packaging smoke check for all three publishable packages (`ui5-lib-hotkeys`, `ui5-lib-kiosk-keyboard`, and `kiosk-keyboard-webc`).
+`npm run test:packages:smoke` cleans and rebuilds all packages and the demo. The [smoke test](./check-package-smoke.mjs) then checks the files a consumer receives.
 
-- `npm run test:packages:smoke` runs `npm run clean && npm run build:all` first so every library and the demo app are rebuilt from a clean tree.
-- Packs real tarballs (`npm pack --ignore-scripts --json`) from `packages/hotkeys/dist`, `packages/kiosk-keyboard/dist`, and `packages/kiosk-keyboard-webc` into an isolated temp directory outside the workspace, checks `LICENSE` parity against the repo root, and verifies required and forbidden archive entries.
-- Installs both UI5 libraries from tarballs outside the workspace and checks the staged manifests and declaration map sources.
-- Runs the root `tsc` with `Bundler` and `NodeNext` resolution, strict checking, `skipLibCheck: false`, and `@ts-expect-error` cases.
+- Packs all three libraries with `npm pack --ignore-scripts --json`. Checks the licenses and required and forbidden archive entries.
+- Installs the UI5 tarballs outside the workspace and checks the published manifests and declaration maps.
+- Runs strict TypeScript consumers with `Bundler` and `NodeNext` resolution and `skipLibCheck: false`. The compiler checks every shipped hotkey declaration with OpenUI5. The workspace's SAPUI5 shell types are outside the consumer's type roots.
 - Verifies that a JavaScript consumer without a transpiler can discover and reuse both libraries with `ui5 ls --flat` and `ui5 build --include-dependency ui5.hotkeys --include-dependency ui5.kiosk`.
 
-Requires `npm_execpath` (set by npm for every script it runs), so run it via `npm run test:packages:smoke` rather than with `node` directly. Spawning `npm.cmd` directly throws EINVAL on Windows since Node 18.20 (CVE-2024-27980 hardening), so the script re-invokes `npm_execpath` with `process.execPath`.
+Run this check through npm so `npm_execpath` is available. The script uses it to invoke npm with the current Node executable on Windows.
 
 ## `check-twin-drift.mjs`
 
@@ -252,13 +251,17 @@ serving. Each package's `test:qunit` prefixes the check: `hotkeys` on 8081,
 
 ## `trim-pages-dist.mjs`
 
-Prunes the self-hosted GitHub Pages demo dist (`packages/demo-app/dist`) after a `ui5 build --all` with the SAPUI5 framework (`ui5-pages.yaml`). `--all` bundles the entire `sap.ushell` dependency closure (~525 MB); this trims it to the subset the keyboard launchpad actually loads (~140 MB) via three production trims:
+Prunes the self-hosted GitHub Pages demo (`packages/demo-app/dist`) after `ui5 build --all` with [the SAPUI5 sandbox configuration](../packages/demo-app/ui5-flp.yaml). The following steps reduce the `sap.ushell` dependency tree to the assets needed by the site.
 
 - **Minified-only**: drop `*-dbg.js` debug duplicates, `*.js.map` source maps, and `*.less` sources (the compiled `library.css` is shipped).
 - **Single theme**: keep `sap_horizon` (plus the required `base`); drop the unused `sap_hcb` / `sap_horizon_dark` / `_hcb` / `_hcw` variants.
 - **Library tree-shaking**: keep only the libraries the FLP + demo load at runtime; drop the specialist `sap.ui.*` sublibraries `sap.ushell` declares but a keyboard launchpad never loads (3D viewport, charts, rich-text, cards, ...).
 
-Run via `npm run build:pages` (through `build:demo:pages`) and the `deploy-pages` workflow. The KEEP/DROP lists are pinned to SAPUI5 1.149.0; revisit them on a framework bump.
+`npm run build:pages` runs this after building the app. The trimmed library list targets SAPUI5 1.154.0. After framework changes, serve the trimmed site from a subdirectory, open `flp.html` and verify shell navigation and both tiles. Development serves the full library tree and can hide missing assets.
+
+## `add-pages-webc-demo.mjs`
+
+Copies the Vite output into `dist/webc-demo/` and adds the URL tile to the built sandbox configuration. The source configuration stays unchanged so the local FLP only offers the app it serves. The script runs last in `npm run build:pages`.
 
 ## `tsconfig.json`
 

@@ -1,8 +1,8 @@
-import { MODIFIER_KEYS } from "./internal/constants";
+import { observeRejection } from "./internal/callbacks";
+import { hasNoModifiers } from "./internal/constants";
 import { INTERNAL_TOKEN } from "./internal/internal-token";
 import { keyboardEventToHotkey } from "./internal/parse";
 import type EventDispatcher from "./internal/event-dispatcher";
-import type { KeyEventInterceptor } from "./internal/event-dispatcher";
 
 /**
  * Options for the HotkeyRecorder.
@@ -12,33 +12,25 @@ import type { KeyEventInterceptor } from "./internal/event-dispatcher";
 export interface HotkeyRecorderOptions {
   /** Called when a hotkey is successfully recorded. Empty string means "cleared" (Backspace/Delete). */
   onRecord: (hotkey: string) => void;
-  /** Called when recording is cancelled (Escape). */
+  /** Called on explicit cancellation, Escape, Tab or loss of app focus or activation. */
   onCancel?: () => void;
+  /**
+   * Allow recording unclaimed Tab or Shift+Tab on a non-editable control.
+   * By default either key cancels recording and moves focus normally.
+   * @default false
+   */
+  recordTab?: boolean;
 }
 
 /**
- * Records a keyboard shortcut from user input.
- *
- * Multiple recorders may exist (e.g., one per settings row).
- * Created via `HotkeyManager.createRecorder()`.
- *
- * Usage:
- * 1. Create a recorder via `manager.createRecorder({ onRecord, onCancel })`
- * 2. Call `start()` to begin listening
- * 3. The recorder auto-stops after capturing one hotkey
- *
- * While recording, all keyboard input is blocked (preventDefault + stopImmediatePropagation)
- * and each consumed key resets any pending sequence.
- *
- * Special keys:
- * - Escape → cancels recording
- * - Backspace/Delete (no modifiers) → records empty string (clear)
- * - Modifier-only presses → ignored (waits for action key)
+ * Create a recorder with `manager.createRecorder()`, then call `start()` to
+ * capture one unclaimed shortcut. Starting a session resets pending sequences.
+ * Plain Escape or Tab cancels by default. Backspace and Delete clear the binding.
  *
  * @since 0.1.0
  */
-export default class HotkeyRecorder implements KeyEventInterceptor {
-  private _options: HotkeyRecorderOptions;
+export default class HotkeyRecorder {
+  private _options: HotkeyRecorderOptions | null;
   /** Null once the recorder or its manager is destroyed. */
   private _dispatcher: EventDispatcher | null;
 
@@ -51,19 +43,17 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
     }
     this._options = options;
     this._dispatcher = dispatcher;
-    dispatcher.trackRecorder(this, () => {
-      this._dispatcher = null;
-    });
+    dispatcher.trackRecorder(this);
   }
 
   /**
-   * Start recording. Starting a recorder detaches any other recorder that is currently recording.
+   * Start recording while the manager is active. Starting a recorder detaches any other active recorder.
+   * Focused controls keep their activation and navigation keys, including Enter and Space on a button.
    *
    * @since 0.1.0
    */
   start(): void {
-    if (this.isRecording) return;
-    this._dispatcher?.setInterceptor(this);
+    this._dispatcher?.startRecording(this);
   }
 
   /**
@@ -72,7 +62,7 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
    * @since 0.1.0
    */
   stop(): void {
-    this._dispatcher?.clearInterceptor(this);
+    this._dispatcher?.stopRecording(this);
   }
 
   /**
@@ -84,7 +74,7 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
   cancel(): void {
     if (!this.isRecording) return;
     this.stop();
-    this._options.onCancel?.();
+    observeRejection(this._options?.onCancel?.(), "Recorder onCancel", "ui5.hotkeys.HotkeyRecorder");
   }
 
   /**
@@ -93,7 +83,7 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
    * @since 0.1.0
    */
   get isRecording(): boolean {
-    return this._dispatcher?.isInterceptor(this) ?? false;
+    return this._dispatcher?.isRecording(this) ?? false;
   }
 
   /**
@@ -115,11 +105,13 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
     this.stop();
     this._dispatcher?.untrackRecorder(this);
     this._dispatcher = null;
+    this._options = null;
   }
 
-  // ──────────────────────────────────────────────
-  // KeyEventInterceptor implementation
-  // ──────────────────────────────────────────────
+  /** @internal */
+  get recordTab(): boolean {
+    return this._options?.recordTab === true;
+  }
 
   /**
    * Intercept a keydown event during recording.
@@ -128,34 +120,22 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
    * @since 0.1.0
    */
   onKeyDown(event: KeyboardEvent): boolean {
-    if (!this.isRecording) return false;
-
-    event.preventDefault();
-    event.stopImmediatePropagation();
+    if (!this.isRecording || this._dispatcher?.shouldIgnoreKey(event)) return false;
 
     const key = event.key;
-    const noModifiers = !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
+    const noModifiers = hasNoModifiers(event);
 
+    // A dialog keeps its own close action.
     if (key === "Escape" && noModifiers) {
       this.cancel();
       return true;
     }
 
+    event.preventDefault();
+    event.stopImmediatePropagation();
+
     if ((key === "Backspace" || key === "Delete") && noModifiers) {
       this._stopAndRecord("");
-      return true;
-    }
-
-    if (
-      event.isComposing ||
-      event.keyCode === 229 ||
-      !key ||
-      key === "Unidentified" ||
-      key === "Process" ||
-      key === "Dead" ||
-      MODIFIER_KEYS.has(key) ||
-      this._dispatcher?.isAltGrEvent(event)
-    ) {
       return true;
     }
 
@@ -168,16 +148,15 @@ export default class HotkeyRecorder implements KeyEventInterceptor {
   }
 
   /**
-   * Called by the dispatcher when this interceptor is replaced or the dispatcher is destroyed.
-   * Idempotent; by then the dispatcher no longer routes keys here.
+   * Called when another recorder takes over or the manager is destroyed.
    *
    * @since 0.1.0
    */
   onDetached(): void {}
 
-  /** Clear the interceptor before invoking the callback to prevent re-entrant dispatch races. */
+  /** Stop before calling user code so onRecord can start another session. */
   private _stopAndRecord(hotkey: string): void {
     this.stop();
-    this._options.onRecord(hotkey);
+    observeRejection(this._options?.onRecord(hotkey), "Recorder onRecord", "ui5.hotkeys.HotkeyRecorder");
   }
 }

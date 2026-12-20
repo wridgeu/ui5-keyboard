@@ -1,6 +1,6 @@
 import { ConflictBehavior, GLOBAL_SCOPE, Platform } from "ui5/hotkeys/library";
 import type { UnhandledContext } from "ui5/hotkeys/types";
-import type Log from "sap/base/Log";
+import Log from "sap/base/Log";
 import type KeyStateTracker from "ui5/hotkeys/KeyStateTracker";
 import {
   createHotkeyManager,
@@ -56,49 +56,25 @@ QUnit.test("Register and fire Ctrl+S", (assert) => {
   assert.strictEqual(receivedDetails!.hotkey, "Ctrl+S", "Hotkey string passed in details");
 });
 
-QUnit.test("Unregister prevents callback", (assert) => {
+QUnit.test("a stale handle cannot unregister a replacement for the same key", (assert) => {
   const manager = createHotkeyManager();
-  let called = false;
-
-  const handle = manager.register("Escape", () => {
-    called = true;
-  });
-
-  handle.unregister();
-  assert.notOk(handle.isActive, "Handle is no longer active");
-
+  const first = sinon.spy();
+  const second = sinon.spy();
+  const handle = manager.register("Escape", first);
   fireKey("Escape");
-  assert.notOk(called, "Callback was not called after unregister");
-});
-
-QUnit.test("Double unregister is a silent no-op", (assert) => {
-  const manager = createHotkeyManager();
-  const handle = manager.register("Escape", () => {});
-
   handle.unregister();
+  manager.register("Escape", second);
   handle.unregister();
-  assert.ok(true, "did not throw");
+  fireKey("Escape");
+
+  assert.notOk(handle.isActive);
+  assert.ok(first.calledOnce, "the first registration only ran before removal");
+  assert.ok(second.calledOnce, "the second unregister left its replacement alone");
 });
 
 // ──────────────────────────────────────────────
 // enabled option
 // ──────────────────────────────────────────────
-
-QUnit.test("Disabled registration is skipped", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "Escape",
-    () => {
-      called = true;
-    },
-    { enabled: false },
-  );
-
-  fireKey("Escape");
-  assert.notOk(called, "Disabled callback was not called");
-});
 
 QUnit.test("enabled as function: evaluated on each keypress", (assert) => {
   const manager = createHotkeyManager();
@@ -307,8 +283,7 @@ QUnit.test("popScope removes the topmost entry of a scope pushed twice", (assert
 QUnit.test("popScope of a scope not on the stack is a no-op that warns", (assert) => {
   const manager = createHotkeyManager();
   manager.pushScope("editor");
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warnSpy = sandbox.spy(LogModule, "warning");
+  const warnSpy = sandbox.spy(Log, "warning");
 
   manager.popScope("dialog");
   assert.deepEqual(manager.getScopeStack(), [GLOBAL_SCOPE, "editor"], "Stack unchanged");
@@ -344,13 +319,13 @@ QUnit.test("pushScope handle: release after a reset leaves a newer same-id entry
   assert.deepEqual(manager.getScopeStack(), [GLOBAL_SCOPE, "editor"], "The newer entry stays");
 });
 
-QUnit.test("pushScope handle: release after manager destroy does not throw", (assert) => {
+QUnit.test("destroy invalidates scope handles before their owners release them", (assert) => {
   const manager = createHotkeyManager();
-  const handle = manager.pushScope("editor");
+  const scope = manager.pushScope("editor");
   manager.destroy();
-
-  handle.release();
-  assert.notOk(handle.isActive, "Inactive after destroy");
+  assert.notOk(scope.isActive);
+  scope.release();
+  assert.deepEqual(manager.getScopeStack(), [GLOBAL_SCOPE]);
 });
 
 QUnit.test("popScope throws when only global scope remains", (assert) => {
@@ -397,28 +372,35 @@ QUnit.test("pushScope rejects GLOBAL_SCOPE", (assert) => {
 // Conflict handling
 // ──────────────────────────────────────────────
 
-QUnit.test("Conflict behavior: warn (default) allows both", (assert) => {
+QUnit.test("Default conflict handling warns and keeps both registrations in order", (assert) => {
   const manager = createHotkeyManager();
-  let firstCalled = false;
-
-  manager.register("Escape", () => {
-    firstCalled = true;
-  });
-
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warningSpy = sandbox.spy(LogModule, "warning");
-
-  // Second registration with same hotkey - should warn but succeed
-  manager.register("Escape", () => {
-    // This would fire if first-match-wins didn't apply
-  });
+  const calls: string[] = [];
+  const first = manager.register("Escape", () => calls.push("first"));
+  const warning = sandbox.spy(Log, "warning");
+  manager.register("Escape", () => calls.push("second"));
 
   fireKey("Escape");
-  assert.ok(firstCalled, "First registration fires (first-match-wins)");
-  assert.ok(
-    warningSpy.getCalls().some((c) => /already registered/.test(String(c.args[0]))),
-    "Default warn behavior logs a conflict warning",
-  );
+  first.unregister();
+  fireKey("Escape");
+  assert.deepEqual(calls, ["first", "second"]);
+  assert.ok(warning.calledWithMatch("already registered"));
+});
+
+QUnit.test("Duplicate warnings account for overrideNative priority in either registration order", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  const ordinary = () => calls.push("ordinary");
+  manager.register("K", ordinary);
+  manager.register("J", () => calls.push("J override"), { overrideNative: true });
+
+  const warning = sandbox.spy(Log, "warning");
+  manager.register("K", () => calls.push("K override"), { overrideNative: true });
+  assert.ok(warning.calledWithMatch("overrideNative"), "The warning explains why a newer override can win");
+  manager.register("J", ordinary);
+  fireKey("k");
+  fireKey("j");
+
+  assert.deepEqual(calls, ["K override", "J override"]);
 });
 
 QUnit.test("Conflict behavior: error throws", (assert) => {
@@ -477,7 +459,6 @@ QUnit.test("Conflict behavior: same key/scope on different targets does not conf
     { target: firstTarget },
   );
 
-  assert.expect(2);
   manager.register(
     "F7",
     () => {
@@ -486,8 +467,8 @@ QUnit.test("Conflict behavior: same key/scope on different targets does not conf
     { target: secondTarget, conflictBehavior: ConflictBehavior.Error },
   );
 
-  firstTarget.dispatchEvent(new KeyboardEvent("keydown", { key: "F7", bubbles: true, cancelable: true }));
-  secondTarget.dispatchEvent(new KeyboardEvent("keydown", { key: "F7", bubbles: true, cancelable: true }));
+  fireKeyOn(firstTarget, "F7");
+  fireKeyOn(secondTarget, "F7");
 
   assert.ok(firstCalled, "First target registration fires");
   assert.ok(secondCalled, "Second target registration also fires");
@@ -502,7 +483,7 @@ const ignoreInputsCases: {
   hotkey: string;
   ignoreInputs: boolean | "auto";
   key: string;
-  init?: Partial<KeyboardEvent>;
+  init?: KeyboardEventInit;
   expectCalled: boolean;
 }[] = [
   { title: "auto suppresses single key in input", hotkey: "F5", ignoreInputs: "auto", key: "F5", expectCalled: false },
@@ -526,44 +507,19 @@ const ignoreInputsCases: {
   },
 ];
 
-ignoreInputsCases.forEach((tc) => {
+for (const tc of ignoreInputsCases) {
   QUnit.test(`ignoreInputs: ${tc.title}`, (assert) => {
     const manager = createHotkeyManager();
-    let called = false;
-
-    manager.register(
-      tc.hotkey,
-      () => {
-        called = true;
-      },
-      { ignoreInputs: tc.ignoreInputs },
-    );
-
+    const action = sinon.spy();
+    manager.register(tc.hotkey, action, { ignoreInputs: tc.ignoreInputs });
     const input = document.createElement("input");
-    input.type = "text";
-    fixture.appendChild(input);
-
+    fixture.append(input);
     fireKeyOn(input, tc.key, tc.init);
-    assert.strictEqual(called, tc.expectCalled, tc.title);
+    assert.strictEqual(action.called, tc.expectCalled);
+    fireKey(tc.key, tc.init);
+    assert.strictEqual(action.callCount, tc.expectCalled ? 2 : 1, "The same chord works outside the field");
   });
-});
-
-QUnit.test("ignoreInputs defaults to 'auto' (single key suppressed in input)", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  // No ignoreInputs option - should default to "auto" and suppress single-key F5
-  manager.register("F5", () => {
-    called = true;
-  });
-
-  const input = document.createElement("input");
-  input.type = "text";
-  fixture.appendChild(input);
-
-  fireKeyOn(input, "F5");
-  assert.notOk(called, "Default ignoreInputs resolves to 'auto' (single-key F5 suppressed)");
-});
+}
 
 // ──────────────────────────────────────────────
 // suppressInPopups
@@ -591,21 +547,6 @@ QUnit.test("suppressInPopups: suppresses when popup is open", (assert) => {
   assert.ok(called, "F5 fires when popup is closed");
 });
 
-QUnit.test("suppressInPopups: true (default) suppresses when popup is open", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  // Default suppressInPopups: true
-  manager.register("F5", () => {
-    called = true;
-  });
-
-  stubPopupOpen(sandbox, true);
-
-  fireKey("F5");
-  assert.notOk(called, "F5 suppressed with popup open (default suppressInPopups: true)");
-});
-
 QUnit.test("suppressInPopups: false fires even with popup open", (assert) => {
   const manager = createHotkeyManager();
   let called = false;
@@ -622,30 +563,6 @@ QUnit.test("suppressInPopups: false fires even with popup open", (assert) => {
 
   fireKey("F5");
   assert.ok(called, "F5 fires with popup open when suppressInPopups is false");
-});
-
-// ──────────────────────────────────────────────
-// Error handling in callbacks
-// ──────────────────────────────────────────────
-
-QUnit.test("Callback error is caught and does not crash", (assert) => {
-  const manager = createHotkeyManager();
-
-  manager.register("F1", () => {
-    throw new Error("Intentional test error");
-  });
-
-  // Should not throw - the error is caught and logged
-  fireKey("F1");
-
-  // Verify the manager is still operational after the error
-  let secondCalled = false;
-  manager.register("F2", () => {
-    secondCalled = true;
-  });
-
-  fireKey("F2");
-  assert.ok(secondCalled, "Manager still operational after callback error");
 });
 
 // ──────────────────────────────────────────────
@@ -715,41 +632,28 @@ QUnit.test("findRegistrations can filter sequences", (assert) => {
 // Lifecycle
 // ──────────────────────────────────────────────
 
-QUnit.test("destroy is idempotent (safe to call twice)", (assert) => {
+QUnit.test("destroy invalidates handles and is safe to repeat after a new manager takes over", (assert) => {
   const manager = createHotkeyManager();
-  manager.register("Escape", () => {});
+  const stale = sinon.spy();
+  const chord = manager.register("Escape", stale);
+  const sequence = manager.register("G E", stale);
   manager.pushScope("editor");
-
   manager.destroy();
 
-  // Second destroy on the same reference should not throw
+  const replacement = createHotkeyManager();
+  const current = sinon.spy();
+  replacement.register("Escape", current);
   manager.destroy();
-  assert.ok(true, "did not throw");
-});
+  fireKey("Escape");
 
-QUnit.test("destroy invalidates hotkey and sequence handles", (assert) => {
-  const manager = createHotkeyManager();
-  const hotkeyHandle = manager.register("Escape", () => {});
-  const sequenceHandle = manager.register("G E", () => {});
-
-  assert.ok(hotkeyHandle.isActive, "Hotkey handle starts active");
-  assert.ok(sequenceHandle.isActive, "Sequence handle starts active");
-
-  manager.destroy();
-
-  assert.notOk(hotkeyHandle.isActive, "Hotkey handle is inactive after manager destroy");
-  assert.notOk(sequenceHandle.isActive, "Sequence handle is inactive after manager destroy");
-
-  assert.throws(
-    () => hotkeyHandle.setOptions({ enabled: false }),
-    /unregistered/,
-    "setOptions throws on hotkey handle after manager destroy",
-  );
-  assert.throws(
-    () => sequenceHandle.setOptions({ enabled: false }),
-    /unregistered/,
-    "setOptions throws on sequence handle after manager destroy",
-  );
+  assert.ok(stale.notCalled);
+  assert.ok(current.calledOnce);
+  assert.deepEqual(manager.getRegistrations(), []);
+  assert.deepEqual(manager.getScopeStack(), [GLOBAL_SCOPE]);
+  for (const handle of [chord, sequence]) {
+    assert.notOk(handle.isActive);
+    assert.throws(() => handle.setOptions({ enabled: false }), /unregistered/);
+  }
 });
 
 // ──────────────────────────────────────────────
@@ -783,37 +687,28 @@ QUnit.test("preventDefault: false does not prevent default", (assert) => {
   assert.notOk(event.defaultPrevented, "Default was not prevented");
 });
 
-QUnit.test("stopPropagation: true (default) stops propagation", (assert) => {
+QUnit.test("a capture override can stop delivery to document handlers", (assert) => {
   const manager = createHotkeyManager();
-  let propagated = false;
-
-  // Add a bubble-phase listener that would fire if propagation is not stopped
-  const listener = () => {
-    propagated = true;
-  };
-  document.addEventListener("keydown", listener);
-
-  manager.register("F5", () => {});
+  const native = sinon.spy();
+  const app = sinon.spy();
+  const handle = manager.register("F5", app, { overrideNative: true });
+  document.addEventListener("keydown", native, { once: true });
   fireKey("F5");
-
-  assert.notOk(propagated, "Event did not propagate to bubble listener");
-  document.removeEventListener("keydown", listener);
+  assert.ok(native.notCalled);
+  handle.setOptions({ stopPropagation: false });
+  fireKey("F5");
+  assert.ok(app.calledTwice);
+  assert.ok(native.calledOnce, "the second press reached the document");
 });
 
-QUnit.test("stopPropagation: false allows propagation", (assert) => {
+QUnit.test("bubble-phase callbacks see their own propagation policy", (assert) => {
   const manager = createHotkeyManager();
-  let propagated = false;
-
-  const listener = () => {
-    propagated = true;
-  };
-  document.addEventListener("keydown", listener);
-
-  manager.register("F5", () => {}, { stopPropagation: false });
+  const stopped: boolean[] = [];
+  const handle = manager.register("F5", (event) => stopped.push(event.cancelBubble));
   fireKey("F5");
-
-  assert.ok(propagated, "Event propagated to bubble listener");
-  document.removeEventListener("keydown", listener);
+  handle.setOptions({ stopPropagation: false });
+  fireKey("F5");
+  assert.deepEqual(stopped, [true, false]);
 });
 
 // ──────────────────────────────────────────────
@@ -828,8 +723,7 @@ QUnit.test("Conflict behavior: allow silently registers duplicate", (assert) => 
     firstCalled = true;
   });
 
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warningSpy = sandbox.spy(LogModule, "warning");
+  const warningSpy = sandbox.spy(Log, "warning");
 
   // Second registration with "allow" - no warning, no error
   manager.register("Escape", () => {}, { conflictBehavior: ConflictBehavior.Allow });
@@ -887,8 +781,7 @@ QUnit.test("Element-id fallback: the live node's registration wins over the stal
 // ──────────────────────────────────────────────
 
 QUnit.test("register logs a warning for browser-conflicting hotkeys", (assert) => {
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warningSpy = sandbox.spy(LogModule, "warning");
+  const warningSpy = sandbox.spy(Log, "warning");
   const manager = createHotkeyManager();
 
   manager.register("Ctrl+T", () => {});
@@ -900,8 +793,7 @@ QUnit.test("register logs a warning for browser-conflicting hotkeys", (assert) =
 });
 
 QUnit.test("register('Ctrl++') logs no unknown-key warning", (assert) => {
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warningSpy = sandbox.spy(LogModule, "warning");
+  const warningSpy = sandbox.spy(Log, "warning");
   const manager = createHotkeyManager();
 
   manager.register("Ctrl++", () => {});
@@ -916,115 +808,85 @@ QUnit.test("register('Ctrl++') logs no unknown-key warning", (assert) => {
 // IME composition guard
 // ──────────────────────────────────────────────
 
-QUnit.test("IME composition events are ignored", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register("Enter", () => {
-    called = true;
-  });
-
-  // Simulate IME composition event
-  const event = new KeyboardEvent("keydown", {
-    key: "Enter",
-    bubbles: true,
-    cancelable: true,
-  });
-  Object.defineProperty(event, "isComposing", { value: true });
-  document.dispatchEvent(event);
-
-  assert.notOk(called, "Callback not fired during IME composition");
+QUnit.test("the IME confirmation key leaves Enter available for the next press", (assert) => {
+  const action = sinon.spy();
+  createHotkeyManager().register("Enter", action);
+  assert.notOk(fireKey("Enter", { isComposing: true }).defaultPrevented);
+  assert.notOk(fireKey("Enter", { keyCode: 229 }).defaultPrevented);
+  assert.ok(action.notCalled);
+  assert.ok(fireKey("Enter").defaultPrevented);
+  assert.ok(action.calledOnce);
 });
-
-// ──────────────────────────────────────────────
-// Modifier-only key presses
-// ──────────────────────────────────────────────
 
 // ──────────────────────────────────────────────
 // Unhandled key callback
 // ──────────────────────────────────────────────
 
-QUnit.test("Unhandled: fires with no_match when no registration exists", (assert) => {
+QUnit.test("a no-match diagnostic identifies the event and can be detached", (assert) => {
   const manager = createHotkeyManager();
-  let ctx: UnhandledContext | null = null;
-
-  manager.setUnhandledHandler((c) => {
-    ctx = c;
-  });
-
+  const events: UnhandledContext[] = [];
+  manager.setUnhandledHandler((context) => events.push(context));
+  const key = fireKey("F9");
+  manager.setUnhandledHandler(null);
   fireKey("F9");
-  assert.strictEqual(ctx!.reason, "no_match", "Reason is no_match");
-  assert.strictEqual(ctx!.activeScope, GLOBAL_SCOPE, "Active scope is global");
-  assert.notOk(ctx!.skippedRegistration, "No skipped registration for no_match");
-  assert.ok(ctx!.event instanceof KeyboardEvent, "Event is a KeyboardEvent");
+
+  assert.strictEqual(events.length, 1);
+  assert.strictEqual(events[0].reason, "no_match");
+  assert.strictEqual(events[0].activeScope, GLOBAL_SCOPE);
+  assert.strictEqual(events[0].skippedRegistration, undefined);
+  assert.strictEqual(events[0].event, key);
 });
 
-QUnit.test("Unhandled: fires with disabled reason when registration is disabled", (assert) => {
+QUnit.test("Unhandled reports a disabled chord until it is enabled", (assert) => {
   const manager = createHotkeyManager();
-  let ctx: UnhandledContext | null = null;
-
-  const handle = manager.register(
-    "Ctrl+S",
-    () => {
-      assert.notOk(true, "Should not fire");
-    },
-    { enabled: false },
-  );
-
-  manager.setUnhandledHandler((c) => {
-    ctx = c;
-  });
-
+  const action = sinon.spy();
+  const handle = manager.register("Ctrl+S", action, { enabled: false });
+  const skipped: UnhandledContext[] = [];
+  manager.setUnhandledHandler((context) => skipped.push(context));
   fireKey("s", { ctrlKey: true });
-  assert.strictEqual(ctx!.reason, "disabled", "Reason is disabled");
-  assert.ok(ctx!.skippedRegistration, "Skipped registration is present");
-  assert.strictEqual(ctx!.skippedRegistration!.id, handle.id, "Skipped registration matches");
+  assert.ok(action.notCalled);
+  assert.strictEqual(skipped[0].reason, "disabled");
+  assert.strictEqual(skipped[0].skippedRegistration?.id, handle.id);
+  assert.strictEqual(skipped[0].skippedRegistration?.enabled, false);
+  handle.setOptions({ enabled: true });
+  fireKey("s", { ctrlKey: true });
+  assert.ok(action.calledOnce);
+  assert.strictEqual(skipped.length, 1);
 });
 
-QUnit.test("Unhandled: fires with input_suppressed for single key in input", (assert) => {
+QUnit.test("Unhandled distinguishes an enabled chord suppressed in an input", (assert) => {
   const manager = createHotkeyManager();
-  let ctx: UnhandledContext | null = null;
-
-  manager.register("F5", () => {
-    assert.notOk(true, "Should not fire");
-  });
-
   const input = document.createElement("input");
-  input.type = "text";
   fixture.appendChild(input);
-
-  manager.setUnhandledHandler((c) => {
-    ctx = c;
-  });
-
+  const action = sinon.spy();
+  const handle = manager.register("F5", action);
+  const skipped: UnhandledContext[] = [];
+  manager.setUnhandledHandler((context) => skipped.push(context));
   fireKeyOn(input, "F5");
-  assert.strictEqual(ctx!.reason, "input_suppressed", "Reason is input_suppressed");
-  assert.ok(ctx!.isInput, "isInput is true");
-  assert.ok(ctx!.skippedRegistration, "Skipped registration is present");
+  assert.ok(action.notCalled);
+  assert.strictEqual(skipped[0].reason, "input_suppressed");
+  assert.ok(skipped[0].isInput);
+  assert.strictEqual(skipped[0].skippedRegistration?.enabled, true);
+  handle.setOptions({ ignoreInputs: false });
+  fireKeyOn(input, "F5");
+  assert.ok(action.calledOnce);
 });
 
-QUnit.test("Unhandled: fires with popup_suppressed when popup open", (assert) => {
+QUnit.test("Unhandled distinguishes an enabled chord suppressed by a popup", (assert) => {
   const manager = createHotkeyManager();
-  let ctx: UnhandledContext | null = null;
-
-  manager.register(
-    "F5",
-    () => {
-      assert.notOk(true, "Should not fire");
-    },
-    { suppressInPopups: true },
-  );
-
-  stubPopupOpen(sandbox, true);
-
-  manager.setUnhandledHandler((c) => {
-    ctx = c;
-  });
-
+  const action = sinon.spy();
+  manager.register("F5", action);
+  const open = stubPopupOpen(sandbox, true);
+  const skipped: UnhandledContext[] = [];
+  manager.setUnhandledHandler((context) => skipped.push(context));
   fireKey("F5");
-  assert.strictEqual(ctx!.reason, "popup_suppressed", "Reason is popup_suppressed");
-  assert.ok(ctx!.isPopupOpen, "isPopupOpen is true");
-  assert.ok(ctx!.skippedRegistration, "Skipped registration is present");
+  assert.ok(action.notCalled);
+  assert.strictEqual(skipped[0].reason, "popup_suppressed");
+  assert.ok(skipped[0].isPopupOpen);
+  assert.strictEqual(skipped[0].skippedRegistration?.enabled, true);
+  open.returns(false);
+  fireKey("F5");
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("Unhandled: fires with repeat_ignored when key held", (assert) => {
@@ -1047,45 +909,17 @@ QUnit.test("Unhandled: fires with repeat_ignored when key held", (assert) => {
   // Repeated press triggers unhandled callback
   fireKey("F5", { repeat: true });
   assert.strictEqual(ctx!.reason, "repeat_ignored", "Reason is repeat_ignored");
-  assert.ok(ctx!.skippedRegistration, "Skipped registration is present");
+  assert.strictEqual(ctx!.skippedRegistration?.enabled, true);
 });
 
-QUnit.test("Unhandled: does NOT fire for IME composing events", (assert) => {
+QUnit.test("Unhandled skips composition and bare modifiers but sees the following key", (assert) => {
   const manager = createHotkeyManager();
-  let unhandledCalled = false;
-
-  manager.setUnhandledHandler(() => {
-    unhandledCalled = true;
-  });
-
-  const event = new KeyboardEvent("keydown", {
-    key: "Enter",
-    bubbles: true,
-    cancelable: true,
-  });
-  Object.defineProperty(event, "isComposing", { value: true });
-  document.dispatchEvent(event);
-
-  assert.notOk(unhandledCalled, "Unhandled callback not fired for IME event");
-});
-
-QUnit.test("Unhandled: does NOT fire for pure modifier presses", (assert) => {
-  const manager = createHotkeyManager();
-  let unhandledCalled = false;
-
-  manager.setUnhandledHandler(() => {
-    unhandledCalled = true;
-  });
-
-  const event = new KeyboardEvent("keydown", {
-    key: "Control",
-    bubbles: true,
-    cancelable: true,
-    ctrlKey: true,
-  });
-  document.dispatchEvent(event);
-
-  assert.notOk(unhandledCalled, "Unhandled callback not fired for modifier-only press");
+  const events: string[] = [];
+  manager.setUnhandledHandler(({ event }) => events.push(event.key));
+  fireKey("Enter", { isComposing: true });
+  fireKey("Control", { ctrlKey: true });
+  fireKey("j");
+  assert.deepEqual(events, ["j"]);
 });
 
 QUnit.test("Unhandled: does NOT fire when a hotkey IS handled", (assert) => {
@@ -1116,7 +950,7 @@ QUnit.test("Unhandled: does NOT fire no_match when target hotkey handles event",
   fixture.appendChild(div);
 
   manager.register(
-    "F6",
+    "F8",
     () => {
       targetCalled = true;
     },
@@ -1127,7 +961,7 @@ QUnit.test("Unhandled: does NOT fire no_match when target hotkey handles event",
     unhandledCalled = true;
   });
 
-  div.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", bubbles: true, cancelable: true }));
+  div.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true }));
 
   assert.ok(targetCalled, "Target hotkey handler fired");
   assert.notOk(unhandledCalled, "Unhandled callback is not fired for target-handled key");
@@ -1172,7 +1006,7 @@ QUnit.test("Unhandled: nested inner no_match is suppressed after ancestor handle
   fixture.appendChild(outer);
 
   manager.register(
-    "F6",
+    "F8",
     () => {
       outerCalled = true;
     },
@@ -1187,7 +1021,7 @@ QUnit.test("Unhandled: nested inner no_match is suppressed after ancestor handle
     unhandledCalled = true;
   });
 
-  inner.dispatchEvent(new KeyboardEvent("keydown", { key: "F6", bubbles: true, cancelable: true }));
+  inner.dispatchEvent(new KeyboardEvent("keydown", { key: "F8", bubbles: true, cancelable: true }));
 
   assert.ok(outerCalled, "Ancestor target handled the key");
   assert.notOk(unhandledCalled, "Inner no_match does not emit unhandled after key was already handled");
@@ -1207,22 +1041,8 @@ QUnit.test("Unhandled: passes correct activeScope in context", (assert) => {
   assert.strictEqual(ctx!.activeScope, "detail", "Active scope is detail");
 });
 
-QUnit.test("Unhandled: null removes the callback", (assert) => {
-  const manager = createHotkeyManager();
-  let unhandledCalled = false;
-
-  manager.setUnhandledHandler(() => {
-    unhandledCalled = true;
-  });
-
-  manager.setUnhandledHandler(null);
-
-  fireKey("F9");
-  assert.notOk(unhandledCalled, "Callback not fired after setting to null");
-});
-
 // ──────────────────────────────────────────────
-// setOptions (Feature 7)
+// setOptions
 // ──────────────────────────────────────────────
 
 QUnit.test("setOptions: toggle enabled", (assert) => {
@@ -1290,7 +1110,7 @@ QUnit.test("setOptions: update preventDefault", (assert) => {
   assert.notOk(event.defaultPrevented, "Default not prevented after setOptions");
 });
 
-QUnit.test("setOptions: update stopPropagation", (assert) => {
+QUnit.test("setOptions: update stopPropagation on a capture override", (assert) => {
   const manager = createHotkeyManager();
   let propagated = false;
 
@@ -1299,7 +1119,7 @@ QUnit.test("setOptions: update stopPropagation", (assert) => {
   };
   document.addEventListener("keydown", listener);
 
-  const handle = manager.register("F5", () => {});
+  const handle = manager.register("F5", () => {}, { overrideNative: true });
 
   // Default: stopPropagation is true
   fireKey("F5");
@@ -1393,133 +1213,37 @@ QUnit.test("setOptions: throws on conflictBehavior change", (assert) => {
 // AltGr guard (Feature 5)
 // ──────────────────────────────────────────────
 
-QUnit.test("AltGr: right-Alt does NOT fire Ctrl+Alt hotkey on Windows", (assert) => {
-  const manager = createHotkeyManager(Platform.Windows);
-  let called = false;
-
-  manager.register("Ctrl+Alt+E", () => {
-    called = true;
-  });
-
-  // Simulate AltGr: first a right-Alt keydown, then the character key with both ctrlKey and altKey
-  const altEvent = new KeyboardEvent("keydown", {
-    key: "Alt",
-    bubbles: true,
-    cancelable: true,
-    altKey: true,
-  });
-  Object.defineProperty(altEvent, "location", { value: 2 }); // Right Alt
-  Object.defineProperty(altEvent, "code", { value: "AltRight" });
-  document.dispatchEvent(altEvent);
-
-  // Now fire 'e' with both ctrlKey and altKey (AltGr+E)
-  const eEvent = new KeyboardEvent("keydown", {
-    key: "e",
-    bubbles: true,
-    cancelable: true,
-    ctrlKey: true,
-    altKey: true,
-  });
-  document.dispatchEvent(eEvent);
-
-  assert.notOk(called, "AltGr+E did not fire Ctrl+Alt+E");
-});
-
-QUnit.test("AltGr: AltGraph modifier state suppresses Ctrl+Alt hotkey on Windows", (assert) => {
-  const manager = createHotkeyManager(Platform.Windows);
-  let called = false;
-
-  manager.register("Ctrl+Alt+E", () => {
-    called = true;
-  });
-
-  const eEvent = new KeyboardEvent("keydown", {
-    key: "e",
-    bubbles: true,
-    cancelable: true,
-    ctrlKey: true,
-    altKey: true,
-  });
-  Object.defineProperty(eEvent, "getModifierState", {
-    value: (keyArg: string) => keyArg === "AltGraph",
-    writable: false,
-  });
-  document.dispatchEvent(eEvent);
-
-  assert.notOk(called, "AltGraph+E did not fire Ctrl+Alt+E");
-});
-
-QUnit.test("AltGr: left-Alt DOES fire Ctrl+Alt hotkey", (assert) => {
-  const manager = createHotkeyManager(Platform.Windows);
-  let called = false;
-
-  manager.register("Ctrl+Alt+E", () => {
-    called = true;
-  });
-
-  // Simulate left Alt
-  const altEvent = new KeyboardEvent("keydown", {
-    key: "Alt",
-    bubbles: true,
-    cancelable: true,
-    altKey: true,
-  });
-  Object.defineProperty(altEvent, "location", { value: 1 }); // Left Alt
-  Object.defineProperty(altEvent, "code", { value: "AltLeft" });
-  document.dispatchEvent(altEvent);
-
-  fireKey("e", { ctrlKey: true, altKey: true });
-  assert.ok(called, "Left Alt+Ctrl+E fires normally");
-});
-
-QUnit.test("AltGr: guard only active on Windows", (assert) => {
-  const manager = createHotkeyManager(Platform.Linux);
-  let called = false;
-
-  manager.register("Ctrl+Alt+E", () => {
-    called = true;
-  });
-
-  // Simulate right Alt on Linux
-  const altEvent = new KeyboardEvent("keydown", {
-    key: "Alt",
-    bubbles: true,
-    cancelable: true,
-    altKey: true,
-  });
-  Object.defineProperty(altEvent, "location", { value: 2 });
-  Object.defineProperty(altEvent, "code", { value: "AltRight" });
-  document.dispatchEvent(altEvent);
-
-  fireKey("e", { ctrlKey: true, altKey: true });
-  assert.ok(called, "AltGr guard not active on Linux");
-});
-
-QUnit.test("AltGr: normal Ctrl+Alt works without prior Alt", (assert) => {
-  const manager = createHotkeyManager(Platform.Windows);
-  let called = false;
-
-  manager.register("Ctrl+Alt+E", () => {
-    called = true;
-  });
-
-  fireKey("e", { ctrlKey: true, altKey: true });
-  assert.ok(called, "Ctrl+Alt+E fires without prior Alt (location=0)");
-});
-
-QUnit.test("AltGr: releasing right Alt ends the AltGr state", (assert) => {
-  const manager = createHotkeyManager(Platform.Windows);
-  let called = false;
-
-  manager.register("Ctrl+Alt+E", () => {
-    called = true;
-  });
-
+QUnit.test("Windows distinguishes held right Alt from a normal Ctrl+Alt chord", (assert) => {
+  const action = sinon.spy();
+  createHotkeyManager(Platform.Windows).register("Ctrl+Alt+E", action);
+  const chord = { ctrlKey: true, altKey: true };
   fireKey("Alt", { altKey: true, code: "AltRight", location: 2 });
+  assert.notOk(fireKey("e", chord).defaultPrevented);
+  assert.ok(action.notCalled);
   fireKeyUp("Alt", { code: "AltRight", location: 2 });
-  fireKey("e", { ctrlKey: true, altKey: true });
+  fireKey("e", chord);
+  assert.ok(action.calledOnce, "Ctrl+Alt works after releasing right Alt");
+  fireKey("Alt", { altKey: true, code: "AltLeft", location: 1 });
+  fireKey("e", chord);
+  assert.ok(action.calledTwice, "Left Alt is a normal modifier");
+});
 
-  assert.ok(called, "Ctrl+Alt hotkey fires once right Alt is released");
+QUnit.test("Windows honors the AltGraph flag even without a preceding right Alt event", (assert) => {
+  const action = sinon.spy();
+  createHotkeyManager(Platform.Windows).register("Ctrl+Alt+E", action);
+  const chord = { ctrlKey: true, altKey: true };
+  fireKey("e", { ...chord, modifierAltGraph: true });
+  assert.ok(action.notCalled);
+  fireKey("e", chord);
+  assert.ok(action.calledOnce);
+});
+
+QUnit.test("the Windows right Alt fallback does not suppress Ctrl+Alt on Linux", (assert) => {
+  const action = sinon.spy();
+  createHotkeyManager(Platform.Linux).register("Ctrl+Alt+E", action);
+  fireKey("Alt", { altKey: true, code: "AltRight", location: 2 });
+  fireKey("e", { ctrlKey: true, altKey: true });
+  assert.ok(action.calledOnce);
 });
 
 QUnit.test("AltGr: a lost right-Alt keyup does not swallow a later Ctrl+Alt hotkey", (assert) => {
@@ -1951,93 +1675,28 @@ QUnit.test("Target element: two registrations on same target, unregister one", (
 // Target callback (lazy target resolution)
 // ──────────────────────────────────────────────
 
-QUnit.test("Target callback: fires when resolved element is in composedPath", (assert) => {
+QUnit.test("a target resolver follows the current element and skips unavailable or unrelated targets", (assert) => {
   const manager = createHotkeyManager();
-  let called = false;
+  const first = document.createElement("div");
+  const second = document.createElement("div");
+  fixture.append(first, second);
+  let current: Element | null = null;
+  const resolve = sinon.spy(() => current);
+  const action = sinon.spy();
+  const handle = manager.register("F5", action, { target: resolve });
 
-  const div = document.createElement("div");
-  div.tabIndex = 0;
-  fixture.appendChild(div);
-
-  manager.register(
-    "F5",
-    () => {
-      called = true;
-    },
-    { target: () => div },
-  );
-
-  fireKeyOn(div, "F5");
-  assert.ok(called, "Callback target fires when element is in event path");
-});
-
-QUnit.test("Target callback: does not fire when resolved element is not in path", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  const target = document.createElement("div");
-  target.tabIndex = 0;
-  fixture.appendChild(target);
-
-  const other = document.createElement("div");
-  other.tabIndex = 0;
-  fixture.appendChild(other);
-
-  manager.register(
-    "F5",
-    () => {
-      called = true;
-    },
-    { target: () => target },
-  );
-
-  fireKeyOn(other, "F5");
-  assert.notOk(called, "Callback target does not fire for events on other elements");
-});
-
-QUnit.test("Target callback: null return skips registration silently", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  manager.register(
-    "F5",
-    () => {
-      called = true;
-    },
-    { target: () => null },
-  );
-
-  fireKey("F5");
-  assert.notOk(called, "Registration with null-returning callback does not fire");
-});
-
-QUnit.test("Target callback: resolved lazily on each keydown", (assert) => {
-  const manager = createHotkeyManager();
-  let callCount = 0;
-  let resolveCount = 0;
-
-  const div = document.createElement("div");
-  div.tabIndex = 0;
-  fixture.appendChild(div);
-
-  manager.register(
-    "F5",
-    () => {
-      callCount++;
-    },
-    {
-      target: () => {
-        resolveCount++;
-        return div;
-      },
-    },
-  );
-
-  fireKeyOn(div, "F5");
-  fireKeyOn(div, "F5");
-
-  assert.strictEqual(resolveCount, 2, "Callback evaluated on each keydown");
-  assert.strictEqual(callCount, 2, "Handler fires both times");
+  fireKeyOn(first, "F5");
+  current = first;
+  fireKeyOn(second, "F5");
+  assert.ok(action.notCalled);
+  fireKeyOn(first, "F5");
+  current = second;
+  fireKeyOn(second, "F5");
+  assert.ok(action.calledTwice, "Both live targets work");
+  handle.unregister();
+  fireKeyOn(second, "F5");
+  assert.strictEqual(resolve.callCount, 4, "Removal stops further target lookups");
+  assert.ok(action.calledTwice, "The old callback stays detached");
 });
 
 QUnit.test("Target callback: respects scope", (assert) => {
@@ -2095,28 +1754,6 @@ QUnit.test("Target callback: throwing callback is caught and skipped", (assert) 
   fireKeyOn(div, "F5");
   assert.notOk(throwingCalled, "Registration with throwing callback does not fire");
   assert.ok(otherCalled, "Matching continues past the throwing callback to the next registration");
-});
-
-QUnit.test("Target callback: unregister cleans up", (assert) => {
-  const manager = createHotkeyManager();
-  let called = false;
-
-  const div = document.createElement("div");
-  div.tabIndex = 0;
-  fixture.appendChild(div);
-
-  const handle = manager.register(
-    "F5",
-    () => {
-      called = true;
-    },
-    { target: () => div },
-  );
-
-  handle.unregister();
-
-  fireKeyOn(div, "F5");
-  assert.notOk(called, "Callback target does not fire after unregister");
 });
 
 QUnit.test("Target callback: setOptions swaps static to callback target", (assert) => {
@@ -2260,6 +1897,77 @@ QUnit.test(
   },
 );
 
+QUnit.test("a non-target option update keeps the target and a changed description survives removal", (assert) => {
+  const panel = document.createElement("section");
+  fixture.append(panel);
+  const action = sinon.spy();
+  const handle = createHotkeyManager().register("J", action, { target: panel, description: "Original" });
+  handle.setOptions({ description: "Updated" });
+  handle.setOptions({ ignoreRepeat: false });
+  fireKey("j");
+  assert.ok(action.notCalled, "The registration still belongs to the panel");
+  fireKeyOn(panel, "j");
+  assert.ok(action.calledOnce);
+  handle.unregister();
+  assert.strictEqual(handle.description, "Updated");
+});
+
+QUnit.test("a later callback target can win when the first target on the same node is disabled", (assert) => {
+  const panel = document.createElement("section");
+  fixture.append(panel);
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  const first = manager.register("J", () => calls.push("first"), { target: () => panel, enabled: false });
+  manager.register("J", () => calls.push("second"), { target: () => panel });
+  fireKeyOn(panel, "j");
+  first.setOptions({ enabled: true });
+  fireKeyOn(panel, "j");
+  assert.deepEqual(calls, ["second", "first"]);
+});
+
+QUnit.test(
+  "setting the same target preserves registration order for elements, callbacks and untargeted chords",
+  (assert) => {
+    const manager = createHotkeyManager();
+    const target = document.createElement("div");
+    fixture.append(target);
+    const calls: string[] = [];
+    for (const binding of [target, () => target, null]) {
+      const first = manager.register("J", () => calls.push("first"), { scope: "editor", target: binding });
+      const next = manager.register("J", () => calls.push("next"), {
+        scope: "editor",
+        target: binding,
+        conflictBehavior: ConflictBehavior.Allow,
+      });
+      const scope = manager.pushScope("editor");
+      first.setOptions({ target: binding });
+      fireKeyOn(target, "j");
+      first.unregister();
+      fireKeyOn(target, "j");
+      next.unregister();
+      scope.release();
+    }
+    assert.deepEqual(calls, ["first", "next", "first", "next", "first", "next"]);
+  },
+);
+
+QUnit.test("a scoped query includes live element and resolver bindings exactly once", (assert) => {
+  const manager = createHotkeyManager(Platform.Mac);
+  assert.strictEqual(manager.getPlatform(), Platform.Mac);
+  const panel = document.createElement("div");
+  panel.id = "query-panel";
+  fixture.append(panel);
+  const first = manager.register("Mod+S", () => {}, { scope: "editor", target: panel });
+  const second = manager.register("F5", () => {}, { scope: "editor", target: () => panel });
+  manager.register("F8", () => {});
+  const scoped = () => manager.getRegistrationsForScope("editor").map((reg) => reg.normalizedHotkey);
+  assert.deepEqual(scoped(), ["Meta+S", "F5"]);
+  first.unregister();
+  assert.deepEqual(scoped(), ["F5"]);
+  second.unregister();
+  assert.deepEqual(scoped(), []);
+});
+
 QUnit.test(
   "Mutating stopPropagation to false inside a stopPropagation: true targeted callback does not trigger Pass 2",
   (assert) => {
@@ -2288,3 +1996,41 @@ QUnit.test(
     assert.strictEqual(untargetedCalls, 0, "Pass 2 respects the pre-callback stopPropagation flag");
   },
 );
+
+QUnit.test("German ß keeps single-char identity and does not collide with S", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  manager.register("Ctrl+ß", () => calls.push("ß"));
+  manager.register("Ctrl+S", () => calls.push("S"));
+
+  assert.strictEqual(manager.getRegistrations()[0]!.normalizedHotkey, "Control+ß", "ß does not expand to SS");
+  assert.ok(fireKey("ß", { ctrlKey: true }).defaultPrevented, "Ctrl+ß fires its own binding");
+  assert.deepEqual(calls, ["ß"], "Ctrl+ß does not fire Ctrl+S");
+});
+
+QUnit.test("Lowercase canonical special key names normalize and fire on matching events", (assert) => {
+  const manager = createHotkeyManager();
+  const calls: string[] = [];
+  manager.register("Ctrl+insert", () => calls.push("Insert"));
+  manager.register("Ctrl+pageup", () => calls.push("PageUp"));
+  manager.register("Alt+arrowup", () => calls.push("ArrowUp"));
+
+  assert.deepEqual(
+    manager.getRegistrations().map((reg) => reg.normalizedHotkey),
+    ["Control+Insert", "Control+PageUp", "Alt+ArrowUp"],
+  );
+
+  fireKey("Insert", { ctrlKey: true });
+  fireKey("PageUp", { ctrlKey: true });
+  fireKey("ArrowUp", { altKey: true });
+  assert.deepEqual(calls, ["Insert", "PageUp", "ArrowUp"]);
+});
+
+QUnit.test("macOS Option+letter dead keys still match via event.code fallback", (assert) => {
+  const manager = createHotkeyManager(Platform.Mac);
+  const calls: string[] = [];
+  manager.register("Alt+E", () => calls.push("Alt+E"));
+
+  fireKey("Dead", { altKey: true, code: "KeyE" });
+  assert.deepEqual(calls, ["Alt+E"], "Option+E (key=Dead, code=KeyE) reaches event.code fallback");
+});

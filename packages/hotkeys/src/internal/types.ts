@@ -6,10 +6,15 @@ import type { HotkeyCallback, HotkeyOptions, ParsedHotkey, SequencePendingCallba
  * @internal Use {@link HotkeyRegistrationInfo} for public introspection.
  */
 export interface HotkeyRegistration {
+  /** Last registration or options update, for in-flight dispatch snapshots. */
+  revision: number;
+  /** Only explicitly opted-in chords may run before native event handling. */
+  readonly overrideNative: boolean;
   /** Unique identifier. */
   id: string;
   /** Whether the registration is still active (set to `false` on unregister). */
   active: boolean;
+  releaseHandle?: () => void;
   /** The original hotkey string as provided by the caller. */
   hotkey: string;
   /** The normalized hotkey string (canonical modifier order, resolved Mod). */
@@ -22,56 +27,58 @@ export interface HotkeyRegistration {
   options: ResolvedHotkeyOptions;
 }
 
+export type ResolvedTarget = Exclude<HotkeyOptions["target"], undefined>;
+
 /**
- * Resolved target binding for a hotkey registration: untargeted (`null`),
- * a static element, or a callback resolved lazily at dispatch time.
+ * Shared resolved options common to both chord and sequence registrations.
  * @internal
  */
-export type ResolvedTarget = { kind: "element"; el: Element } | { kind: "callback"; fn: () => Element | null } | null;
+export interface CommonResolvedOptions {
+  enabled: boolean | (() => boolean);
+  preventDefault: boolean;
+  stopPropagation: boolean;
+  ignoreInputs: boolean | "auto";
+  scope: string;
+  description: string;
+  suppressInPopups: boolean;
+}
 
 /**
  * Hotkey options with all defaults resolved - no optional fields.
  * @internal
  */
-export interface ResolvedHotkeyOptions {
-  enabled: boolean | (() => boolean);
-  preventDefault: boolean;
-  stopPropagation: boolean;
-  ignoreInputs: boolean | "auto";
-  scope: string;
-  description: string;
+export interface ResolvedHotkeyOptions extends CommonResolvedOptions {
   ignoreRepeat: boolean;
-  suppressInPopups: boolean;
   conflictBehavior: ConflictBehavior;
   target: ResolvedTarget;
 }
 
 /**
+ * Sequence options with all defaults resolved - no optional fields.
+ * @internal
+ */
+export interface ResolvedSequenceOptions extends CommonResolvedOptions {
+  timeout: number;
+  onPending: SequencePendingCallback | null;
+}
+
+/**
  * Internal representation of a fully resolved sequence registration.
- *
- * Extends a record over every {@link SequenceOptions} key, so a field added to
- * `HotkeyOptions` becomes a required member here and fails to compile until
- * the registration stores it.
  * @internal Use {@link HotkeyRegistrationInfo} (from `../types`) for public introspection.
  */
-export interface SequenceRegistration extends Record<keyof SequenceOptions, unknown> {
+export interface SequenceRegistration {
   id: string;
+  /** Last change within the owning sequence manager. */
+  revision: number;
   /** Whether the registration is still active (set to `false` on unregister). */
   active: boolean;
+  releaseHandle?: () => void;
   /** The original hotkey string as provided by the caller. */
   hotkey: string;
   sequence: string[];
   parsedSteps: ParsedHotkey[];
   callback: HotkeyCallback;
-  description: string;
-  timeout: number;
-  scope: string;
-  enabled: boolean | (() => boolean);
-  ignoreInputs: boolean | "auto";
-  preventDefault: boolean;
-  stopPropagation: boolean;
-  onPending: SequencePendingCallback | null;
-  suppressInPopups: boolean;
+  options: ResolvedSequenceOptions;
 }
 
 /**
@@ -80,4 +87,4 @@ export interface SequenceRegistration extends Record<keyof SequenceOptions, unkn
  * ignores key repeat, has no conflict handling and no element target.
  * @internal
  */
-export type SequenceOptions = Omit<HotkeyOptions, "target" | "conflictBehavior" | "ignoreRepeat">;
+export type SequenceOptions = Omit<HotkeyOptions, "target" | "conflictBehavior" | "ignoreRepeat" | "overrideNative">;
