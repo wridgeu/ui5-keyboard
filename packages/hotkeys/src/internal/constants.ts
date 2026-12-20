@@ -8,7 +8,12 @@ import type { CanonicalModifier } from "../types";
  */
 export const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph"]);
 
-/** Global shell actions shared by validation and dispatch. Save is context-dependent. */
+/**
+ * Global FLP shell shortcuts shared by validation and dispatch.
+ * Source: `sap/ushell/renderer/AccessKeysHandler.js` (SAPUI5 1.136-1.154).
+ * Context-dependent shell shortcuts (`Ctrl+S` in App Finder, `Ctrl+Enter` in
+ * Home/Spaces edit mode) are omitted here so apps can bind them normally.
+ */
 export const FLP_SHORTCUTS: ReadonlyMap<string, string> = new Map([
   ["Alt+A", "App Finder (FLP)"],
   ["Alt+F", "Focus search (FLP)"],
