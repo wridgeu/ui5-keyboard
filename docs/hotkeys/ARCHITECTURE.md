@@ -177,8 +177,6 @@ Both libraries support named scopes, element targets, `Mod`, live options and `e
 | Duplicate chords | Warn, error or allow. Tied callbacks can all fire.     | Also supports replace. First eligible match in each pass wins. |
 | Sequences        | Arrays with target and conflict support                | Space-separated strings with per-binding progress callbacks    |
 
-The [TanStack Hotkeys 1.0 review](./TANSTACK-HOTKEYS-V1.md) compares the implementations, reports browser and UI5 packaging experiments, and lists proposed improvements.
-
 ### FLP & Standalone Compatibility
 
 With no host options, a standalone manager accepts events across its window. In the launchpad, supply `component` or an explicit `ownsEvent` predicate. A manager that finds `sap/ushell/Container` already loaded and has neither owner setting stays silent and logs a warning. A manager cannot infer who constructed it from the shell's current app during navigation.

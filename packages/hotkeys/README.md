@@ -692,7 +692,6 @@ Use `Hotkey` from `ui5/hotkeys/types` for editor suggestions. It also accepts ar
 ## Further Reading
 
 - [Architecture and matching order](../../docs/hotkeys/ARCHITECTURE.md)
-- [TanStack Hotkeys v1 comparison](../../docs/hotkeys/TANSTACK-HOTKEYS-V1.md)
 - [UI5 keyboard events](../../docs/shared/UI5-EVENT-HANDLING-DEEP-DIVE.md)
 - [Glossary](../../docs/GLOSSARY.md)
 
