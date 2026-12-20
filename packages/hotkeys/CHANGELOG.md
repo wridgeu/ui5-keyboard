@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.3.0...ui5-lib-hotkeys-v0.4.0) (2026-12-20)
+
+
+### Features
+
+* **hotkeys:** native FLP/UI5 priority, lifecycle hardening, and modern FLP sandbox ([#380](https://github.com/wridgeu/ui5-keyboard/issues/380)) ([33905b0](https://github.com/wridgeu/ui5-keyboard/commit/33905b02f972a0d1e542bc5331a53ad3c4003dc3))
+
 ## [0.3.0](https://github.com/wridgeu/ui5-keyboard/compare/ui5-lib-hotkeys-v0.2.4...ui5-lib-hotkeys-v0.3.0) (2026-12-14)
 
 
