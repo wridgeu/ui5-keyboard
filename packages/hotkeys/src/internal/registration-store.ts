@@ -1,3 +1,4 @@
+import { deactivate } from "./registration-handle";
 import type { HotkeyRegistration, ResolvedTarget } from "./types";
 
 /**
@@ -26,6 +27,7 @@ interface ScopeRegistrationBucket {
  */
 export default class RegistrationStore {
   private _live: Set<HotkeyRegistration> = new Set();
+  private _overrides = 0;
   private _byScope: Map<string, ScopeRegistrationBucket> = new Map();
 
   /** Live registrations in registration order. */
@@ -34,8 +36,13 @@ export default class RegistrationStore {
   }
 
   add(registration: HotkeyRegistration): void {
+    if (registration.overrideNative) this._overrides++;
     this._live.add(registration);
     this._index(registration);
+  }
+
+  get hasOverrides(): boolean {
+    return this._overrides > 0;
   }
 
   /**
@@ -44,7 +51,8 @@ export default class RegistrationStore {
    */
   remove(registration: HotkeyRegistration): boolean {
     if (!this._live.delete(registration)) return false;
-    registration.active = false;
+    if (registration.overrideNative) this._overrides--;
+    deactivate(registration);
     this._deindex(registration);
     return true;
   }
@@ -59,8 +67,9 @@ export default class RegistrationStore {
 
   /** Mark every registration inactive and drop them all. */
   clear(): void {
+    this._overrides = 0;
     for (const reg of this._live) {
-      reg.active = false;
+      deactivate(reg);
     }
     this._live.clear();
     this._byScope.clear();
@@ -122,24 +131,23 @@ export default class RegistrationStore {
       return;
     }
 
-    if (target.kind === "callback") {
-      bucket.callbackTargets.set(registration, target.fn);
+    if (typeof target === "function") {
+      bucket.callbackTargets.set(registration, target);
       return;
     }
 
-    const el = target.el;
-    let regs = bucket.targets.get(el);
+    let regs = bucket.targets.get(target);
     if (!regs) {
       regs = new Set<HotkeyRegistration>();
-      bucket.targets.set(el, regs);
+      bucket.targets.set(target, regs);
     }
     regs.add(registration);
 
-    if (el.id) {
-      let idxRegs = bucket.targetIdIndex.get(el.id);
+    if (target.id) {
+      let idxRegs = bucket.targetIdIndex.get(target.id);
       if (!idxRegs) {
         idxRegs = new Set<HotkeyRegistration>();
-        bucket.targetIdIndex.set(el.id, idxRegs);
+        bucket.targetIdIndex.set(target.id, idxRegs);
       }
       idxRegs.add(registration);
     }
@@ -154,14 +162,14 @@ export default class RegistrationStore {
 
     if (target === null) {
       bucket.untargeted.delete(registration);
-    } else if (target.kind === "callback") {
+    } else if (typeof target === "function") {
       bucket.callbackTargets.delete(registration);
     } else {
-      const regs = bucket.targets.get(target.el);
+      const regs = bucket.targets.get(target);
       if (regs) {
         regs.delete(registration);
         if (regs.size === 0) {
-          bucket.targets.delete(target.el);
+          bucket.targets.delete(target);
         }
       }
 

@@ -63,6 +63,29 @@ QUnit.test("No warnings for conflict-free hotkey", (assert) => {
   assert.strictEqual(result.warnings.length, 0, "No warnings");
 });
 
+QUnit.test("the launchpad reserves both shell chords and matching steps inside a sequence", (assert) => {
+  for (const key of [
+    "Alt+A",
+    "Alt+F",
+    "Alt+H",
+    "Alt+M",
+    "Alt+N",
+    "Alt+S",
+    "Ctrl+,",
+    "Ctrl+F1",
+    "Ctrl+Shift+F",
+    "Meta+Shift+F",
+    "G Alt+H",
+  ]) {
+    const result = validateHotkey(key, Platform.Windows);
+    assert.ok(result.valid, key);
+    assert.ok(
+      result.warnings.some((w) => w.includes("FLP")),
+      key,
+    );
+  }
+});
+
 QUnit.test("Multi-step sequence validates step by step", (assert) => {
   const result = validateHotkey("Ctrl+K Ctrl+S", Platform.Windows);
   assert.ok(result.valid, "a whitespace-separated sequence is valid");

@@ -8,6 +8,20 @@ import type { CanonicalModifier } from "../types";
  */
 export const MODIFIER_KEYS: ReadonlySet<string> = new Set(["Control", "Shift", "Alt", "Meta", "AltGraph"]);
 
+/** Global shell actions shared by validation and dispatch. Save is context-dependent. */
+export const FLP_SHORTCUTS: ReadonlyMap<string, string> = new Map([
+  ["Alt+A", "App Finder (FLP)"],
+  ["Alt+F", "Focus search (FLP)"],
+  ["Alt+H", "Focus home (FLP)"],
+  ["Alt+M", "User actions (FLP)"],
+  ["Alt+N", "Notifications (FLP)"],
+  ["Alt+S", "Focus settings (FLP)"],
+  ["Control+,", "Settings (FLP)"],
+  ["Control+F1", "Keyboard shortcuts (FLP)"],
+  ["Control+Shift+F", "Search (FLP)"],
+  ["Shift+Meta+F", "Search (FLP, Mac)"],
+]);
+
 /**
  * Canonical modifier order for normalization: Control, Alt, Shift, Meta.
  *
@@ -42,13 +56,13 @@ export const MODIFIER_ALIASES: Readonly<Record<string, CanonicalModifier | "Mod"
   mod: "Mod",
 };
 
-const MODIFIER_ALIASES_LOWER: Readonly<Record<string, CanonicalModifier | "Mod">> = Object.fromEntries(
+const MODIFIER_ALIAS_LOOKUP: ReadonlyMap<string, CanonicalModifier | "Mod"> = new Map(
   Object.entries(MODIFIER_ALIASES).map(([alias, canonical]) => [alias.toLowerCase(), canonical]),
 );
 
 /** Case-insensitive lookup for a modifier token. */
 export function lookupModifierAlias(token: string): CanonicalModifier | "Mod" | undefined {
-  return MODIFIER_ALIASES[token] ?? MODIFIER_ALIASES_LOWER[token.toLowerCase()];
+  return MODIFIER_ALIAS_LOOKUP.get(token.toLowerCase());
 }
 
 /**
@@ -67,6 +81,7 @@ export const KEY_ALIASES: Readonly<Record<string, string>> = {
   space: "Space",
   Space: "Space",
   Spacebar: "Space",
+  spacebar: "Space",
   Del: "Delete",
   del: "Delete",
   delete: "Delete",
@@ -81,11 +96,15 @@ export const KEY_ALIASES: Readonly<Record<string, string>> = {
   Right: "ArrowRight",
   right: "ArrowRight",
   PgUp: "PageUp",
+  pgup: "PageUp",
   PgDn: "PageDown",
+  pgdn: "PageDown",
   BS: "Backspace",
   bs: "Backspace",
   Plus: "+",
+  plus: "+",
   Minus: "-",
+  minus: "-",
   Tab: "Tab",
   tab: "Tab",
 };
@@ -132,34 +151,66 @@ export const KEY_DISPLAY_SYMBOLS: Readonly<Record<string, string>> = {
   Space: "\u2423",
 };
 
-const KEY_ALIASES_LOWER: Readonly<Record<string, string>> = Object.fromEntries(
-  Object.entries(KEY_ALIASES).map(([alias, canonical]) => [alias.toLowerCase(), canonical]),
-);
+/** Canonical special key names recognized by normalization and validation. */
+export const CANONICAL_SPECIAL_KEYS: readonly string[] = [
+  "Escape",
+  "Enter",
+  "Space",
+  "Tab",
+  "Backspace",
+  "Delete",
+  "Insert",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "CapsLock",
+  "NumLock",
+  "ScrollLock",
+  "Pause",
+  "PrintScreen",
+  "ContextMenu",
+];
+
+const KEY_ALIAS_LOOKUP: ReadonlyMap<string, string> = new Map([
+  ...CANONICAL_SPECIAL_KEYS.map((key): [string, string] => [key.toLowerCase(), key]),
+  ...Object.entries(KEY_ALIASES).map(([alias, canonical]): [string, string] => [alias.toLowerCase(), canonical]),
+]);
+
+/** True for IME composition, unmodified dead keys, unidentified keys, and bare modifier presses. */
+export function isNonActionKeyEvent(event: KeyboardEvent): boolean {
+  const { key } = event;
+  return (
+    event.isComposing ||
+    event.keyCode === 229 ||
+    !key ||
+    key === "Process" ||
+    (key === "Dead" && !event.altKey && !event.ctrlKey && !event.metaKey) ||
+    key === "Unidentified" ||
+    MODIFIER_KEYS.has(key)
+  );
+}
 
 /**
  * Normalize a key name by applying aliases and casing conventions.
  *
- * - Single letters are uppercased (a -> A).
- * - Known aliases are resolved (Esc -> Escape).
- * - Function keys are normalized (f5 -> F5).
+ * - Known aliases and canonical special keys are resolved case-insensitively (`esc` -> `Escape`, `insert` -> `Insert`).
+ * - Single characters are uppercased only when uppercasing preserves single-character length (avoiding `ß` -> `SS`).
+ * - Function keys are normalized (`f5` -> `F5`).
  *
  * @since 0.1.0
  */
 export function normalizeKeyName(key: string): string {
-  const alias = KEY_ALIASES[key];
-  if (alias) {
-    return alias;
-  }
-
-  // Case-insensitive fallback for keys spelled in another case (e.g., "ESCAPE",
-  // "Del", "PGUP"). Only names KEY_ALIASES carries are reachable this way.
-  const lowerAlias = KEY_ALIASES_LOWER[key.toLowerCase()];
-  if (lowerAlias) {
-    return lowerAlias;
-  }
+  const canonical = KEY_ALIAS_LOOKUP.get(key.toLowerCase());
+  if (canonical !== undefined) return canonical;
 
   if (key.length === 1) {
-    return key.toUpperCase();
+    const upper = key.toUpperCase();
+    return upper.length === 1 ? upper : key;
   }
 
   const fnMatch = /^[fF]([1-9]|1\d|2[0-4])$/.exec(key);

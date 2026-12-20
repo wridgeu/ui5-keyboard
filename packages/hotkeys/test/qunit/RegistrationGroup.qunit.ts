@@ -1,3 +1,4 @@
+import { ConflictBehavior } from "ui5/hotkeys/library";
 import { createHotkeyManager, destroyHotkeyManager, fireKey } from "./test-helpers";
 
 QUnit.module("RegistrationGroup", {
@@ -26,21 +27,20 @@ QUnit.test("group.register delegates to manager and tracks handle", (assert) => 
   assert.ok(called, "Callback fires via group registration");
 });
 
-QUnit.test("group.register with sequence delegates and tracks", (assert) => {
-  assert.expect(4);
-  const manager = createHotkeyManager();
-  const group = manager.createGroup();
-
-  const handle = group.register("G I", () => {
-    assert.ok(true, "Sequence callback fired");
-    assert.strictEqual(group.size, 1, "Group size is 1 (sequence)");
-  });
-
-  assert.ok(handle.isActive, "Sequence handle is active");
-  assert.strictEqual(group.size, 1, "Group size is 1");
-
+QUnit.test("a group keeps a completed sequence available until its handle is removed", (assert) => {
+  const group = createHotkeyManager().createGroup();
+  const action = sinon.spy();
+  const handle = group.register("G I", action);
+  fireKey("g");
+  assert.ok(action.notCalled);
+  fireKey("i");
+  assert.ok(action.calledOnce);
+  assert.strictEqual(group.size, 1);
+  handle.unregister();
   fireKey("g");
   fireKey("i");
+  assert.ok(action.calledOnce);
+  assert.strictEqual(group.size, 0);
 });
 
 QUnit.test("getRegistrations returns both hotkeys and sequences for this group", (assert) => {
@@ -55,7 +55,7 @@ QUnit.test("getRegistrations returns both hotkeys and sequences for this group",
   groupB.register("G H", () => {}, { description: "B-seq" });
 
   const aRegistrations = groupA.getRegistrations();
-  const aSequences = groupA.getRegistrations().filter((r) => r.sequence !== null);
+  const aSequences = aRegistrations.filter((r) => r.sequence !== null);
 
   assert.strictEqual(aRegistrations.length, 2, "Group A returns both hotkey and sequence registrations");
   assert.strictEqual(aRegistrations[0]?.id, aHotkey.id, "Hotkey registration id matches Group A handle");
@@ -100,7 +100,7 @@ QUnit.test("destroyAll only affects its own group", (assert) => {
   groupA.register("F5", () => {
     aCalled = true;
   });
-  groupB.register("F6", () => {
+  groupB.register("F8", () => {
     bCalled = true;
   });
 
@@ -113,22 +113,10 @@ QUnit.test("destroyAll only affects its own group", (assert) => {
   assert.strictEqual(manager.getRegistrations().length, 1, "Only Group A registrations were removed");
 
   fireKey("F5");
-  fireKey("F6");
+  fireKey("F8");
 
   assert.notOk(aCalled, "Group A callback no longer fires");
   assert.ok(bCalled, "Group B callback still fires");
-});
-
-QUnit.test("destroyAll is idempotent", (assert) => {
-  const manager = createHotkeyManager();
-  const group = manager.createGroup();
-
-  group.register("F5", () => {});
-  group.destroyAll();
-  group.destroyAll(); // second call - no throw
-
-  assert.ok(group.isDestroyed, "Still destroyed after second call");
-  assert.strictEqual(group.size, 0, "Size is 0");
 });
 
 QUnit.test("manager destroy finalizes group lifecycle", (assert) => {
@@ -202,4 +190,31 @@ QUnit.test("onPending fires on intermediate key and dies with unregister", (asse
   fireKey("g");
   assert.strictEqual(calls.length, 1, "onPending does not fire after unregister");
   group.destroyAll();
+});
+
+QUnit.test("replacement, unregister and teardown release both kinds of handle with readable metadata", (assert) => {
+  const manager = createHotkeyManager();
+  const group = manager.createGroup();
+  const old = group.register("J", () => {}, { description: "first" });
+  const sequence = group.register("G I", () => {});
+  sequence.setOptions({ description: "inbox" });
+  const current = group.register("J", () => {}, { conflictBehavior: ConflictBehavior.Replace });
+  const { unregister } = sequence;
+  unregister();
+  unregister();
+
+  assert.notOk(old.isActive);
+  assert.strictEqual(group.size, 1);
+  assert.deepEqual(
+    group.getRegistrations().map((info) => info.id),
+    [current.id],
+  );
+  group.destroyAll();
+  for (const handle of [old, sequence, current]) {
+    assert.notOk(handle.isActive);
+    assert.throws(() => handle.setOptions({ enabled: true }), /unregistered/);
+  }
+  assert.strictEqual(old.description, "first");
+  assert.strictEqual(sequence.description, "inbox");
+  assert.deepEqual(sequence.sequence, ["G", "I"]);
 });

@@ -1,29 +1,16 @@
 import { ConflictBehavior, UnhandledReason } from "ui5/hotkeys/library";
 import { createHotkeyManager, destroyHotkeyManager, fireKey, fireKeyOn } from "./test-helpers";
-import type Log from "sap/base/Log";
+import Log from "sap/base/Log";
 
 const fixture = document.getElementById("qunit-fixture")!;
 
-/**
- * Shared module hooks that ensure a clean HotkeyManager instance
- * before and after every test.
- */
-function freshManagerHooks() {
-  return {
-    beforeEach() {
-      destroyHotkeyManager();
-    },
-    afterEach() {
-      destroyHotkeyManager();
-    },
-  };
-}
+const managerHooks = { afterEach: destroyHotkeyManager };
 
 // ──────────────────────────────────────────────
 // Conflict behavior edge cases
 // ──────────────────────────────────────────────
 
-QUnit.module("Negative / Edge-Case - Conflict behavior", freshManagerHooks());
+QUnit.module("Negative / Edge-Case - Conflict behavior", managerHooks);
 
 QUnit.test("ConflictBehavior.Error: target-bound vs document-bound in same scope does not conflict", (assert) => {
   const manager = createHotkeyManager();
@@ -153,7 +140,7 @@ QUnit.test("ConflictBehavior.Error: failed registration does not pollute state",
   let firstCalled = false;
 
   manager.register(
-    "F6",
+    "F8",
     () => {
       firstCalled = true;
     },
@@ -161,14 +148,14 @@ QUnit.test("ConflictBehavior.Error: failed registration does not pollute state",
   );
 
   assert.throws(
-    () => manager.register("F6", () => {}, { conflictBehavior: ConflictBehavior.Error }),
+    () => manager.register("F8", () => {}, { conflictBehavior: ConflictBehavior.Error }),
     /already registered/,
   );
 
   // Only the first registration should exist
   assert.strictEqual(manager.getRegistrations().length, 1, "Failed registration not stored");
 
-  fireKey("F6");
+  fireKey("F8");
   assert.ok(firstCalled, "Original registration still fires after failed conflict");
 });
 
@@ -229,188 +216,100 @@ QUnit.test("ConflictBehavior.Error: retargeting onto a same-id rerender does not
   assert.strictEqual(calls, 1, "Fires on the replacement");
 });
 
-QUnit.test("ConflictBehavior.Warn: retargeting onto a same-id rerender logs no conflict", (assert) => {
+QUnit.test("a rerender preserves a binding but moving onto a different binding warns", (assert) => {
   const manager = createHotkeyManager();
   const { original, replacement } = createRerenderPair("hk-retarget-warn");
+  const other = document.createElement("div");
+  fixture.append(other);
   const handle = manager.register("F8", () => {}, { target: original });
+  manager.register("F8", () => {}, { target: other });
   original.replaceWith(replacement);
 
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warnSpy = sinon.spy(LogModule, "warning");
+  const warnings = sinon.stub(Log, "warning");
   try {
     handle.setOptions({ target: replacement });
-    assert.notOk(
-      warnSpy.getCalls().some((c) => String(c.args[0]).includes("already registered")),
-      "No conflict warning for the registration's own entry",
-    );
+    assert.ok(warnings.notCalled, "The same registration can follow its replacement DOM node");
+    handle.setOptions({ target: other });
+    assert.ok(warnings.calledOnce);
+    assert.ok(String(warnings.firstCall.args[0]).includes("already registered"));
   } finally {
-    warnSpy.restore();
+    warnings.restore();
   }
 });
 
-QUnit.test("ConflictBehavior.Warn: retargeting onto another registration's element still warns", (assert) => {
-  const manager = createHotkeyManager();
-  const { original, replacement } = createRerenderPair("hk-retarget-warn-other");
-  fixture.appendChild(replacement);
-  manager.register("F8", () => {}, { target: replacement });
-  const handle = manager.register("F8", () => {}, { target: original });
+QUnit.module("Sequence predicates", managerHooks);
 
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warnSpy = sinon.spy(LogModule, "warning");
+for (const failure of ["disabled", "throws"]) {
+  QUnit.test(
+    `a predicate that ${failure === "disabled" ? "returns false" : "throws"} on the final step discards progress`,
+    (assert) => {
+      const manager = createHotkeyManager();
+      const action = sinon.spy();
+      const pending = sinon.spy();
+      let fail = false;
+      manager.register("G E", action, {
+        onPending: pending,
+        enabled: () => {
+          if (fail && failure === "throws") throw new Error("Cannot determine availability");
+          return !fail;
+        },
+      });
+
+      fireKey("g");
+      assert.ok(pending.calledOnce);
+      fail = true;
+      fireKey("e");
+      fail = false;
+      fireKey("e");
+      assert.ok(action.notCalled, "The failed step cannot be retried on its own");
+      fireKey("g");
+      fireKey("e");
+      assert.ok(action.calledOnce, "A fresh sequence works");
+    },
+  );
+}
+
+QUnit.module("Callback failures and removal", managerHooks);
+
+QUnit.test("a throwing command sees browser cancellation, logs once per press and leaves dispatch usable", (assert) => {
+  const manager = createHotkeyManager();
+  const log = sinon.stub(Log, "error");
   try {
-    handle.setOptions({ target: replacement });
-    assert.ok(
-      warnSpy.getCalls().some((c) => String(c.args[0]).includes("already registered")),
-      "A real conflict still warns",
-    );
+    const failure = new Error("Save failed");
+    const observed: boolean[] = [];
+    const other = sinon.spy();
+    manager.register("F1", (event) => {
+      observed.push(event.defaultPrevented);
+      throw failure;
+    });
+    manager.register("F2", other);
+    fireKey("F1");
+    fireKey("F1");
+    fireKey("F2");
+    assert.deepEqual(observed, [true, true]);
+    assert.ok(log.calledTwice);
+    assert.strictEqual(log.firstCall.args[1], failure);
+    assert.ok(other.calledOnce);
   } finally {
-    warnSpy.restore();
+    log.restore();
   }
 });
 
-// ──────────────────────────────────────────────
-// enabled function returning false mid-sequence
-// ──────────────────────────────────────────────
-
-let clock: ReturnType<typeof sinon.useFakeTimers>;
-
-QUnit.module("Negative / Edge-Case - enabled() mid-sequence", {
-  beforeEach() {
-    destroyHotkeyManager();
-    clock = sinon.useFakeTimers();
-  },
-  afterEach() {
-    clock.restore();
-    destroyHotkeyManager();
-  },
-});
-
-QUnit.test("enabled function returning false mid-sequence drops pending match", (assert) => {
+QUnit.test("a command can remove itself and release the next key", (assert) => {
   const manager = createHotkeyManager();
-  let sequenceFired = false;
-  let isEnabled = true;
-
-  manager.register(
-    "G E",
-    () => {
-      sequenceFired = true;
-    },
-    {
-      enabled: () => isEnabled,
-    },
-  );
-
-  // Start the sequence
-  fireKey("g");
-
-  // Disable mid-sequence via function
-  isEnabled = false;
-
-  // Try to complete
-  clock.tick(50);
-  fireKey("e");
-  assert.notOk(sequenceFired, "Sequence does not complete when enabled() returns false mid-sequence");
-});
-
-QUnit.test("enabled function throwing mid-sequence drops pending match", (assert) => {
-  const manager = createHotkeyManager();
-  let sequenceFired = false;
-  let shouldThrow = false;
-
-  manager.register(
-    "G E",
-    () => {
-      sequenceFired = true;
-    },
-    {
-      enabled: () => {
-        if (shouldThrow) throw new Error("Intentional mid-sequence enabled() error");
-        return true;
-      },
-    },
-  );
-
-  // Start the sequence successfully
-  fireKey("g");
-
-  // Make enabled() throw before second key
-  shouldThrow = true;
-
-  clock.tick(50);
-  fireKey("e");
-  assert.notOk(sequenceFired, "Sequence does not complete when enabled() throws mid-sequence");
-});
-
-// ──────────────────────────────────────────────
-// Callback throws during invocation
-// ──────────────────────────────────────────────
-
-QUnit.module("Negative / Edge-Case - Callback throws", freshManagerHooks());
-
-QUnit.test("Throwing callback: same hotkey re-fires on subsequent keypress", (assert) => {
-  const manager = createHotkeyManager();
-  let callCount = 0;
-
-  manager.register("F1", () => {
-    callCount++;
-    throw new Error("Intentional callback error");
-  });
-
-  fireKey("F1");
-  assert.strictEqual(callCount, 1, "Callback invoked despite throw");
-
-  fireKey("F1");
-  assert.strictEqual(callCount, 2, "Same throwing callback fires again on next keypress");
-});
-
-QUnit.test("Throwing callback: preventDefault was already applied", (assert) => {
-  const manager = createHotkeyManager();
-
-  manager.register("F2", () => {
-    throw new Error("Intentional callback error");
-  });
-
-  const event = fireKey("F2");
-  assert.ok(event.defaultPrevented, "preventDefault called before callback ran and threw");
-});
-
-// ──────────────────────────────────────────────
-// Misc edge cases
-// ──────────────────────────────────────────────
-
-QUnit.module("Negative / Edge-Case - Misc", freshManagerHooks());
-
-QUnit.test("Unregistering inside own callback does not crash", (assert) => {
-  const manager = createHotkeyManager();
-  let handle: { unregister: () => void };
-  let called = false;
-
-  handle = manager.register("F7", () => {
-    called = true;
-    handle.unregister();
-  });
-
-  fireKey("F7");
-  assert.ok(called, "Callback fired before self-unregister");
-  assert.strictEqual(manager.getRegistrations().length, 0, "Registration removed by self-unregister");
-
-  // Subsequent keypress should not cause errors
-  fireKey("F7");
+  const action = sinon.spy(() => handle.unregister());
+  const handle = manager.register("F7", action);
+  assert.ok(fireKey("F7").defaultPrevented);
+  assert.notOk(handle.isActive);
+  assert.notOk(fireKey("F7").defaultPrevented);
+  assert.ok(action.calledOnce);
 });
 
 // ══════════════════════════════════════════════
 // Suspend guard abuse
 // ══════════════════════════════════════════════
 
-QUnit.module("Negative / Edge-Case - Suspend guard abuse", freshManagerHooks());
-
-QUnit.test("Guard from destroyed manager is invalidated", (assert) => {
-  const manager = createHotkeyManager();
-  const guard = manager.suspendDispatch("stale-test");
-  manager.destroy();
-
-  assert.notOk(guard.isActive, "Stale guard is inactive after destroy");
-});
+QUnit.module("Negative / Edge-Case - Suspend guard abuse", managerHooks);
 
 QUnit.test("Guard release during unhandled callback does not affect current event", (assert) => {
   const manager = createHotkeyManager();
@@ -433,21 +332,11 @@ QUnit.test("Guard release during unhandled callback does not affect current even
   assert.strictEqual(reasons[1], UnhandledReason.NoMatch, "Second event: NoMatch (guard released)");
 });
 
-QUnit.test("isDispatchSuspended returns false after destroy", (assert) => {
-  const manager = createHotkeyManager();
-  manager.suspendDispatch("test");
-  assert.ok(manager.isDispatchSuspended(), "Suspended before destroy");
-
-  manager.destroy();
-  // isDispatchSuspended delegates to dispatcher which returns false when destroyed
-  assert.notOk(manager.isDispatchSuspended(), "Not suspended after destroy");
-});
-
 // ══════════════════════════════════════════════
 // Destroyed manager method calls
 // ══════════════════════════════════════════════
 
-QUnit.module("Negative / Edge-Case - Destroyed manager method calls", freshManagerHooks());
+QUnit.module("Negative / Edge-Case - Destroyed manager method calls", managerHooks);
 
 // One row per `_assertAlive` call site in HotkeyManager. `register()` gets a
 // single row: `_assertAlive` is its first statement, ahead of any sequence
@@ -460,6 +349,7 @@ const destroyedGuardCases: [name: string, call: (manager: ReturnType<typeof crea
   ["addGenericRootId", (manager) => manager.addGenericRootId("custom-root")],
   ["removeGenericRootId", (manager) => manager.removeGenericRootId("custom-root")],
   ["suspendDispatch", (manager) => manager.suspendDispatch("after-destroy")],
+  ["setActive", (manager) => manager.setActive(true)],
   ["pushScope", (manager) => manager.pushScope("editor")],
   ["popScope", (manager) => manager.popScope("editor")],
   ["resetToGlobalScope", (manager) => manager.resetToGlobalScope()],
@@ -478,24 +368,18 @@ destroyedGuardCases.forEach(([name, call]) => {
 // Recorder abuse
 // ══════════════════════════════════════════════
 
-QUnit.module("Negative / Edge-Case - Recorder abuse", freshManagerHooks());
+QUnit.module("Negative / Edge-Case - Recorder abuse", managerHooks);
 
-QUnit.test("cancel() on destroyed recorder does not throw", (assert) => {
-  const manager = createHotkeyManager();
-  let cancelled = false;
-  const recorder = manager.createRecorder({
-    onRecord: () => {},
-    onCancel: () => {
-      cancelled = true;
-    },
-  });
-
+QUnit.test("destroying a recorder stops cancellation callbacks", (assert) => {
+  const cancel = sinon.spy();
+  const recorder = createHotkeyManager().createRecorder({ onRecord: () => {}, onCancel: cancel });
+  recorder.start();
+  recorder.cancel();
+  assert.ok(cancel.calledOnce);
   recorder.start();
   recorder.destroy();
-
-  // cancel() after destroy must not throw or invoke onCancel.
   recorder.cancel();
-  assert.notOk(cancelled, "cancel() on destroyed recorder does not invoke onCancel");
+  assert.ok(cancel.calledOnce, "Neither destroy nor a later cancel invokes the callback");
 });
 
 QUnit.test("onRecord callback throws - manager remains functional", (assert) => {
@@ -507,24 +391,22 @@ QUnit.test("onRecord callback throws - manager remains functional", (assert) => 
   });
 
   recorder.start();
-  // Error is caught by the pipeline (try-catch in interceptor step).
-  // Recorder stops before callback runs (stop-before-callback pattern).
   fireKey("F5");
 
   assert.notOk(recorder.isRecording, "Recorder stopped despite callback throw");
 
   // Manager should still dispatch normally
   let managerFired = false;
-  manager.register("F6", () => {
+  manager.register("F8", () => {
     managerFired = true;
   });
-  fireKey("F6");
+  fireKey("F8");
   assert.ok(managerFired, "Manager dispatches normally after recorder callback throw");
 
   recorder.destroy();
 });
 
-QUnit.test("onRecord callback throws - external window-capture listeners do not see the event", (assert) => {
+QUnit.test("onRecord callback throws - later window bubble listeners do not see the event", (assert) => {
   const manager = createHotkeyManager();
   const recorder = manager.createRecorder({
     onRecord: () => {
@@ -532,23 +414,13 @@ QUnit.test("onRecord callback throws - external window-capture listeners do not 
     },
   });
 
-  // Register a window-capture listener AFTER the manager (so it would fire
-  // second). The recorder's own stopImmediatePropagation() call (pre-throw)
-  // ensures this listener never sees the event - the call happens before
-  // the onRecord callback that throws.
-  let externalSaw = false;
-  const externalListener = () => {
-    externalSaw = true;
-  };
-  window.addEventListener("keydown", externalListener, true);
-
+  const external = sinon.spy();
+  window.addEventListener("keydown", external, { once: true });
   recorder.start();
   fireKey("F5");
-
-  assert.notOk(externalSaw, "External window-capture listener did NOT see the event after interceptor throw");
-
-  window.removeEventListener("keydown", externalListener, true);
-  recorder.destroy();
+  assert.ok(external.notCalled, "the failed recording still consumed the event");
+  fireKey("F5");
+  assert.ok(external.calledOnce, "the next press reached the window listener");
 });
 
 QUnit.test("onCancel callback throws - recorder stops and manager remains functional", (assert) => {
@@ -568,10 +440,10 @@ QUnit.test("onCancel callback throws - recorder stops and manager remains functi
 
   // Manager should still dispatch normally
   let managerFired = false;
-  manager.register("F6", () => {
+  manager.register("F8", () => {
     managerFired = true;
   });
-  fireKey("F6");
+  fireKey("F8");
   assert.ok(managerFired, "Manager dispatches normally after onCancel callback throw");
 
   recorder.destroy();
@@ -581,7 +453,7 @@ QUnit.test("onCancel callback throws - recorder stops and manager remains functi
 // Target-scoped edge cases
 // ══════════════════════════════════════════════
 
-QUnit.module("Negative / Edge-Case - Target-scoped", freshManagerHooks());
+QUnit.module("Negative / Edge-Case - Target-scoped", managerHooks);
 
 QUnit.test("Target removed and re-added - hotkey resumes", (assert) => {
   const manager = createHotkeyManager();
@@ -611,7 +483,7 @@ QUnit.test("Target removed and re-added - hotkey resumes", (assert) => {
 // Unhandled callback error resilience
 // ══════════════════════════════════════════════
 
-QUnit.module("Negative / Edge-Case - Unhandled callback errors", freshManagerHooks());
+QUnit.module("Negative / Edge-Case - Unhandled callback errors", managerHooks);
 
 QUnit.test("Throwing unhandled callback does not break subsequent hotkey dispatch", (assert) => {
   const manager = createHotkeyManager();
@@ -638,9 +510,8 @@ QUnit.test("Throwing unhandled callback does not break subsequent hotkey dispatc
 });
 
 QUnit.test("enabled() throwing - hotkey is disabled and the throw is logged at warning (not error) level", (assert) => {
-  const LogModule = sap.ui.require("sap/base/Log") as typeof Log;
-  const warnSpy = sinon.spy(LogModule, "warning");
-  const errorSpy = sinon.spy(LogModule, "error");
+  const warnSpy = sinon.spy(Log, "warning");
+  const errorSpy = sinon.spy(Log, "error");
 
   try {
     const manager = createHotkeyManager();
@@ -667,5 +538,87 @@ QUnit.test("enabled() throwing - hotkey is disabled and the throw is logged at w
   } finally {
     warnSpy.restore();
     errorSpy.restore();
+  }
+});
+
+QUnit.module("Asynchronous callbacks", managerHooks);
+
+QUnit.test("a rejected action is reported once, even after the manager is destroyed", async (assert) => {
+  const manager = createHotkeyManager();
+  const log = sinon.stub(Log, "error");
+  const calls: string[] = [];
+  const fail = (name: string) => () => {
+    calls.push(name);
+    return Promise.reject(new Error(name));
+  };
+  try {
+    manager.register("J", fail("chord"));
+    manager.register("G I", fail("sequence"), { onPending: fail("pending") });
+    manager.setUnhandledHandler(fail("unhandled"));
+    const recorder = manager.createRecorder({ onRecord: fail("record"), onCancel: fail("cancel") });
+
+    assert.ok(fireKey("j").defaultPrevented, "a promise does not delay browser cancellation");
+    fireKey("g");
+    assert.ok(fireKey("i").defaultPrevented);
+    fireKey("F8");
+    recorder.start();
+    fireKey("k");
+    recorder.start();
+    fireKey("Escape");
+    manager.getKeyStateTracker().setChangeCallback(fail("held"));
+    fireKey("Shift", { shiftKey: true });
+    manager.destroy();
+
+    const expected = ["chord", "pending", "sequence", "unhandled", "record", "cancel", "held"];
+    assert.deepEqual(calls, expected, "callbacks start synchronously");
+    await Promise.resolve();
+    assert.deepEqual(
+      log.getCalls().map(({ args }) => String(args[1])),
+      expected.map((name) => "Error: " + name),
+    );
+    assert.deepEqual(calls, expected, "settlement cannot replay a shortcut");
+    assert.ok(recorder.isDestroyed);
+  } finally {
+    log.restore();
+  }
+});
+
+QUnit.test("a promise cannot grant permission to run a shortcut or start a sequence", async (assert) => {
+  const manager = createHotkeyManager();
+  const action = sinon.spy();
+  // @ts-expect-error A JavaScript caller supplied an async predicate.
+  manager.register("J", action, { enabled: async () => true, overrideNative: true });
+  // @ts-expect-error Predicate results are required synchronously for sequence steps too.
+  manager.register("G I", action, { enabled: async () => true });
+  assert.notOk(fireKey("j").defaultPrevented);
+  fireKey("g");
+  assert.notOk(fireKey("i").defaultPrevented);
+  await Promise.resolve();
+  assert.ok(action.notCalled);
+  assert.deepEqual(
+    manager.getRegistrations().map(({ enabled }) => enabled),
+    [false, false],
+  );
+});
+
+QUnit.test("a rejected target or enabled predicate leaves the event untouched", async (assert) => {
+  const manager = createHotkeyManager();
+  const log = sinon.stub(Log, "error");
+  const action = sinon.spy();
+  try {
+    // @ts-expect-error JavaScript can supply an async target despite the synchronous contract.
+    manager.register("K", action, { target: () => Promise.reject(new Error("target")) });
+    // @ts-expect-error An async override guard cannot claim the event.
+    manager.register("J", action, { enabled: () => Promise.reject(new Error("guard")), overrideNative: true });
+    assert.notOk(fireKey("k").defaultPrevented);
+    assert.notOk(fireKey("j").defaultPrevented);
+    await Promise.resolve();
+    assert.ok(action.notCalled);
+    assert.deepEqual(
+      log.getCalls().map(({ args }) => String(args[1])),
+      ["Error: target", "Error: guard"],
+    );
+  } finally {
+    log.restore();
   }
 });

@@ -6,10 +6,15 @@ import type { HotkeyCallback, HotkeyOptions, ParsedHotkey, SequencePendingCallba
  * @internal Use {@link HotkeyRegistrationInfo} for public introspection.
  */
 export interface HotkeyRegistration {
+  /** Last registration or options update, for in-flight dispatch snapshots. */
+  revision: number;
+  /** Only explicitly opted-in chords may run before native event handling. */
+  readonly overrideNative: boolean;
   /** Unique identifier. */
   id: string;
   /** Whether the registration is still active (set to `false` on unregister). */
   active: boolean;
+  releaseHandle?: () => void;
   /** The original hotkey string as provided by the caller. */
   hotkey: string;
   /** The normalized hotkey string (canonical modifier order, resolved Mod). */
@@ -22,12 +27,7 @@ export interface HotkeyRegistration {
   options: ResolvedHotkeyOptions;
 }
 
-/**
- * Resolved target binding for a hotkey registration: untargeted (`null`),
- * a static element, or a callback resolved lazily at dispatch time.
- * @internal
- */
-export type ResolvedTarget = { kind: "element"; el: Element } | { kind: "callback"; fn: () => Element | null } | null;
+export type ResolvedTarget = Exclude<HotkeyOptions["target"], undefined>;
 
 /**
  * Hotkey options with all defaults resolved - no optional fields.
@@ -56,8 +56,11 @@ export interface ResolvedHotkeyOptions {
  */
 export interface SequenceRegistration extends Record<keyof SequenceOptions, unknown> {
   id: string;
+  /** Last change within the owning sequence manager. */
+  revision: number;
   /** Whether the registration is still active (set to `false` on unregister). */
   active: boolean;
+  releaseHandle?: () => void;
   /** The original hotkey string as provided by the caller. */
   hotkey: string;
   sequence: string[];
@@ -80,4 +83,4 @@ export interface SequenceRegistration extends Record<keyof SequenceOptions, unkn
  * ignores key repeat, has no conflict handling and no element target.
  * @internal
  */
-export type SequenceOptions = Omit<HotkeyOptions, "target" | "conflictBehavior" | "ignoreRepeat">;
+export type SequenceOptions = Omit<HotkeyOptions, "target" | "conflictBehavior" | "ignoreRepeat" | "overrideNative">;

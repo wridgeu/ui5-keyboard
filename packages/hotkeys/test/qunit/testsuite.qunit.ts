@@ -67,6 +67,9 @@ sap.ui.define([], () => {
       "event-dispatcher": {
         title: "QUnit tests for ui5.hotkeys - EventDispatcher & Suspend Guard",
       },
+      "native-priority": {
+        title: "QUnit tests for ui5.hotkeys - native shortcuts and component lifecycle",
+      },
       "negative-edge-cases": {
         title: "QUnit tests for ui5.hotkeys - Negative & Edge-Case Paths",
       },

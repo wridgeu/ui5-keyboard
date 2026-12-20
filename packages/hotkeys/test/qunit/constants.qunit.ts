@@ -1,6 +1,17 @@
-import { normalizeKeyName } from "ui5/hotkeys/constants";
+import { KEY_ALIASES, MODIFIER_ALIASES, normalizeKeyName } from "ui5/hotkeys/constants";
+import { formatForDisplay } from "ui5/hotkeys/format";
+import { parseHotkey } from "ui5/hotkeys/parse";
+import { Platform } from "ui5/hotkeys/library";
 
 QUnit.module("constants - normalizeKeyName");
+
+QUnit.test("object prototype names stay ordinary unknown keys in parsing and display", (assert) => {
+  for (const name of ["constructor", "toString", "__proto__"]) {
+    assert.strictEqual(normalizeKeyName(name), name);
+    assert.strictEqual(parseHotkey("Ctrl+" + name, Platform.Windows).key, name);
+    assert.strictEqual(formatForDisplay("Ctrl+" + name, Platform.Windows), "Ctrl+" + name);
+  }
+});
 
 QUnit.test("Single letter is uppercased", (assert) => {
   assert.strictEqual(normalizeKeyName("a"), "A");
@@ -8,25 +19,53 @@ QUnit.test("Single letter is uppercased", (assert) => {
   assert.strictEqual(normalizeKeyName("A"), "A");
 });
 
-QUnit.test("Known aliases are resolved", (assert) => {
-  assert.strictEqual(normalizeKeyName("Esc"), "Escape");
-  assert.strictEqual(normalizeKeyName("esc"), "Escape");
-  assert.strictEqual(normalizeKeyName("Return"), "Enter");
-  assert.strictEqual(normalizeKeyName("enter"), "Enter");
+QUnit.test("the public alias table and case-insensitive parser support legacy spellings", (assert) => {
+  for (const [alias, key] of [
+    ["Esc", "Escape"],
+    ["Return", "Enter"],
+    ["Space", "Space"],
+    ["Spacebar", "Space"],
+    ["Del", "Delete"],
+    ["Ins", "Insert"],
+    ["Up", "ArrowUp"],
+    ["Down", "ArrowDown"],
+    ["Left", "ArrowLeft"],
+    ["Right", "ArrowRight"],
+    ["PgUp", "PageUp"],
+    ["PgDn", "PageDown"],
+    ["BS", "Backspace"],
+    ["Plus", "+"],
+    ["Minus", "-"],
+    ["Tab", "Tab"],
+  ] as const) {
+    assert.strictEqual(KEY_ALIASES[alias], key, `direct lookup of ${alias}`);
+    assert.strictEqual(normalizeKeyName(alias.toUpperCase()), key, `uppercase ${alias}`);
+  }
   assert.strictEqual(normalizeKeyName(" "), "Space");
-  assert.strictEqual(normalizeKeyName("space"), "Space");
-  assert.strictEqual(normalizeKeyName("Del"), "Delete");
-  assert.strictEqual(normalizeKeyName("Up"), "ArrowUp");
-  assert.strictEqual(normalizeKeyName("Down"), "ArrowDown");
-  assert.strictEqual(normalizeKeyName("Left"), "ArrowLeft");
-  assert.strictEqual(normalizeKeyName("Right"), "ArrowRight");
-  assert.strictEqual(normalizeKeyName("PgUp"), "PageUp");
-  assert.strictEqual(normalizeKeyName("PgDn"), "PageDown");
-  assert.strictEqual(normalizeKeyName("PGUP"), "PageUp");
-  assert.strictEqual(normalizeKeyName("pgdn"), "PageDown");
-  assert.strictEqual(normalizeKeyName("spacebar"), "Space");
-  assert.strictEqual(normalizeKeyName("plus"), "+");
-  assert.strictEqual(normalizeKeyName("minus"), "-");
+  assert.strictEqual(normalizeKeyName("enter"), "Enter");
+  assert.strictEqual(normalizeKeyName("escape"), "Escape");
+  assert.strictEqual(normalizeKeyName("delete"), "Delete");
+});
+
+QUnit.test("modifier aliases work both as exported names and in mixed-case shortcuts", (assert) => {
+  for (const [alias, modifier] of [
+    ["Control", "Control"],
+    ["Ctrl", "Control"],
+    ["Shift", "Shift"],
+    ["Alt", "Alt"],
+    ["Option", "Alt"],
+    ["Meta", "Meta"],
+    ["Command", "Meta"],
+    ["Cmd", "Meta"],
+    ["Mod", "Mod"],
+  ] as const) {
+    assert.strictEqual(MODIFIER_ALIASES[alias], modifier, alias);
+    assert.deepEqual(
+      parseHotkey(`${alias.toUpperCase()}+K`, Platform.Mac).modifiers,
+      [modifier === "Mod" ? "Meta" : modifier],
+      alias,
+    );
+  }
 });
 
 QUnit.test("Function keys F1-F24 are uppercased, out-of-range ones pass through", (assert) => {

@@ -1,24 +1,22 @@
 import Log from "sap/base/Log";
-import { assertImmutableSetOptions } from "./immutable-options";
-import { getEventTarget, isInputElement, resolveIgnoreInputs } from "./dom";
+import { invokeCallback } from "./callbacks";
+import { createRegistrationHandle, deactivate } from "./registration-handle";
+import { applySequenceOptions, SEQUENCE_DEFAULTS } from "./registration-options";
+import type { KeyContext } from "./dispatch-core";
+import { resolveIgnoreInputs } from "./dom";
 import { getCandidateKeys, matchesKeyboardEvent } from "./match";
 import { formatParsed, parseHotkey } from "./parse";
 import { resolveScopeOrGlobal } from "./scope";
 import { resolveEnabled } from "./resolve-enabled";
 import { ConflictBehavior, GLOBAL_SCOPE } from "../library";
 import type { Platform } from "../library";
-import type {
-  HotkeyCallback,
-  HotkeyRegistrationHandle,
-  HotkeyRegistrationInfo,
-  UpdatableHotkeyOptions,
-} from "../types";
+import type { HotkeyCallback, HotkeyRegistrationHandle, HotkeyRegistrationInfo } from "../types";
 import type { SequenceOptions, SequenceRegistration } from "./types";
 
 const LOG_COMPONENT = "ui5.hotkeys.SequenceManager";
 const DEFAULT_TIMEOUT = 1000;
 
-/** Monotonic source of sequence-registration ids. Never repeats for the page lifetime. */
+// Registration IDs are page-wide. Eligibility for a key press is local to the manager.
 let idSeq = 0;
 
 function assertValidTimeout(timeout: number): number {
@@ -28,80 +26,43 @@ function assertValidTimeout(timeout: number): number {
   return timeout;
 }
 
-/**
- * Defaults for the options `setOptions` can update in place; the keys are the
- * single definition of that set. `scope` is immutable and `timeout` needs
- * validation, so both sit outside it. The `Omit` type makes a new
- * `SequenceRegistration` field a compile error here until a default is
- * supplied, so the set cannot drift from the registration shape.
- */
-const UPDATABLE_OPTION_DEFAULTS: Omit<
-  SequenceRegistration,
-  "id" | "active" | "hotkey" | "sequence" | "parsedSteps" | "callback" | "scope" | "timeout"
-> = {
-  description: "",
-  enabled: true,
-  ignoreInputs: "auto",
-  preventDefault: true,
-  stopPropagation: true,
-  onPending: null,
-  suppressInPopups: true,
-};
-
-type UpdatableOptionKey = keyof typeof UPDATABLE_OPTION_DEFAULTS;
-
-/** Every value an updatable option can hold, as declared on the registration. */
-type UpdatableOptionValue = SequenceRegistration[UpdatableOptionKey];
-
-// SAFETY: Object.keys of a const literal that nothing writes to.
-const UPDATABLE_OPTION_KEYS = Object.keys(UPDATABLE_OPTION_DEFAULTS) as UpdatableOptionKey[];
-
-/**
- * Copy every defined updatable option from `source` onto `target`, leaving
- * keys the caller did not set untouched. Drives both `registerSequence`
- * (override defaults) and `setOptions` (live update). `timeout` is validated
- * separately by the callers.
- */
-function applyUpdatableOptions(target: SequenceRegistration, source: SequenceOptions): void {
-  for (const key of UPDATABLE_OPTION_KEYS) {
-    const value = source[key];
-    if (value !== undefined) {
-      // SAFETY: TS cannot type a write through a union key; source and target share per-key types.
-      (target as Record<UpdatableOptionKey, UpdatableOptionValue>)[key] = value;
-    }
-  }
+interface SequencePress {
+  context: KeyContext;
+  revision: number;
+  resets: number;
+  now: number;
+  enabled?: Map<SequenceRegistration, boolean>;
 }
 
 /**
- * Tracks in-progress match state for a registration.
+ * Tracks in-progress match state for a registration. `deadline` is the
+ * monotonic time at which the next step expires. The timer only clears
+ * the match for observers between presses.
  */
 interface ActiveMatch {
   registration: SequenceRegistration;
   stepIndex: number;
+  deadline: number;
   timerId: ReturnType<typeof setTimeout> | undefined;
 }
 
-/**
- * Internal key sequence manager for UI5 applications.
- *
- * Not intended for direct use - access sequence functionality through
- * {@link HotkeyManager.register} with space-separated key format (e.g. `"g i"`).
- *
- * Receives pre-filtered key events from the EventDispatcher's `window` listener
- * (no own listener) and matches multi-key sequences (e.g., ["G", "E"]
- * for go-to-editor).
- */
+/** Ignore registrations removed or changed during this press. */
+function canStillFire(reg: SequenceRegistration, press: SequencePress): boolean {
+  return reg.active && reg.enabled !== false && reg.revision <= press.revision;
+}
+
+/** Multi-step bindings share the owning manager's event context, scopes and listener lifetime. */
 export default class SequenceManager {
+  private _revision = 0;
   private _registrations: Map<string, SequenceRegistration> = new Map();
   private _scopeKeyIndex: Map<string, Map<string, Set<SequenceRegistration>>> = new Map();
   private _activeMatches: ActiveMatch[] = [];
-  private _platform: Platform;
-  private _scopeProvider: () => string;
+  /** Bumped by `reset` (and so `destroy`), so a press can tell its pending state was discarded under it. */
+  private _resets = 0;
+  constructor(private readonly _platform: Platform) {}
 
-  constructor(scopeProvider: () => string, platform: Platform) {
-    this._scopeProvider = scopeProvider;
-    this._platform = platform;
-    Log.info("SequenceManager initialized", undefined, LOG_COMPONENT);
+  get revision(): number {
+    return this._revision;
   }
 
   /**
@@ -119,6 +80,7 @@ export default class SequenceManager {
     options?: SequenceOptions,
   ): HotkeyRegistrationHandle {
     const id = `seq_${++idSeq}`;
+    const revision = ++this._revision;
     const parsedSteps = sequence.map((s, i) => {
       try {
         return parseHotkey(s, this._platform);
@@ -136,6 +98,7 @@ export default class SequenceManager {
 
     const registration: SequenceRegistration = {
       id,
+      revision,
       active: true,
       hotkey,
       sequence: sequenceCopy,
@@ -143,9 +106,9 @@ export default class SequenceManager {
       callback,
       timeout,
       scope,
-      ...UPDATABLE_OPTION_DEFAULTS,
+      ...SEQUENCE_DEFAULTS,
     };
-    if (options) applyUpdatableOptions(registration, options);
+    if (options) applySequenceOptions(registration, options);
 
     this._registrations.set(id, registration);
     this._indexRegistration(registration);
@@ -156,55 +119,29 @@ export default class SequenceManager {
       LOG_COMPONENT,
     );
 
-    return {
-      get id() {
-        return id;
-      },
-      get isActive() {
-        return registration.active;
-      },
-      get hotkey() {
-        return registration.hotkey;
-      },
-      get sequence() {
-        return [...registration.sequence];
-      },
-      get scope() {
-        return registration.scope;
-      },
-      get description() {
-        return registration.description;
-      },
+    return createRegistrationHandle(registration, {
       unregister: () => {
-        if (!registration.active) return;
-        registration.active = false;
+        deactivate(registration);
         this._deindexRegistration(registration);
         this._registrations.delete(id);
-        this._activeMatches = this._activeMatches.filter((m) => {
-          if (m.registration.id === id) {
-            clearTimeout(m.timerId);
-          }
-          return m.registration.id !== id;
-        });
+        this._dropMatches(registration);
         Log.debug(`Unregistered sequence (id: ${id})`, undefined, LOG_COMPONENT);
       },
-      setOptions: (newOptions: Partial<UpdatableHotkeyOptions>) => {
-        assertImmutableSetOptions(newOptions);
-        if (!registration.active) {
-          throw new Error(`Cannot setOptions on unregistered sequence (id: ${id})`);
-        }
+      setOptions: (newOptions) => {
         if (newOptions.timeout !== undefined) registration.timeout = assertValidTimeout(newOptions.timeout);
-        applyUpdatableOptions(registration, newOptions);
+        applySequenceOptions(registration, newOptions);
+        registration.revision = ++this._revision;
+        // Otherwise re-enabling before the next keydown would resume the old progress.
+        if (newOptions.enabled === false) this._dropMatches(registration);
       },
-    };
+    });
   }
 
-  /**
-   * Get all active registrations.
-   * Info objects are flat snapshots - no closures or parsed internals leak.
-   */
-  getRegistrations(): ReadonlyArray<HotkeyRegistrationInfo> {
-    return Array.from(this._registrations.values()).map((r) => this._toRegistrationInfo(r));
+  getRegistrations(scope?: string): ReadonlyArray<HotkeyRegistrationInfo> {
+    const registrations = Array.from(this._registrations.values());
+    return (scope === undefined ? registrations : registrations.filter((reg) => reg.scope === scope)).map((reg) =>
+      this._toRegistrationInfo(reg),
+    );
   }
 
   /**
@@ -217,6 +154,7 @@ export default class SequenceManager {
     const normalizedHotkey = reg.parsedSteps.map(formatParsed).join(" ");
     return {
       id: reg.id,
+      overrideNative: false,
       hotkey,
       normalizedHotkey,
       scope: reg.scope,
@@ -236,16 +174,26 @@ export default class SequenceManager {
 
   /** Drop every pending match and its timer. */
   reset(): void {
+    this._resets++;
     for (const match of this._activeMatches) {
       clearTimeout(match.timerId);
     }
     this._activeMatches = [];
   }
 
+  /** Drop the pending matches of one registration and their timers. */
+  private _dropMatches(reg: SequenceRegistration): void {
+    this._activeMatches = this._activeMatches.filter((m) => {
+      if (m.registration !== reg) return true;
+      clearTimeout(m.timerId);
+      return false;
+    });
+  }
+
   destroy(): void {
     this.reset();
     for (const reg of this._registrations.values()) {
-      reg.active = false;
+      deactivate(reg);
     }
     this._registrations.clear();
     this._scopeKeyIndex.clear();
@@ -254,119 +202,119 @@ export default class SequenceManager {
   }
 
   /**
-   * Process a pre-filtered key event from HotkeyManager.
-   * The caller is responsible for ignoring IME, modifier-only, and AltGr events.
-   *
-   * The next match state is computed and committed before any sequence or
-   * `onPending` callback runs, so a callback that unregisters a sequence or
-   * destroys the manager acts on settled state.
+   * Only registrations that existed at capture can participate. Commit
+   * progress before callbacks, which can reset or destroy the manager.
    */
-  processKeyEvent(event: KeyboardEvent, popupOpen: boolean): boolean {
-    // Repeated keydown events from a held key must not advance/start sequences.
+  processKeyEvent(context: KeyContext, revision: number): boolean {
+    const { event, activeScope } = context;
     if (event.repeat) return false;
 
-    const activeScope = this._scopeProvider();
-    const target = getEventTarget(event);
-    const isInput = isInputElement(target);
+    const resets = this._resets;
+    const now = performance.now();
+    const press: SequencePress = { context, revision, resets, now };
     let consumed = false;
 
     const advanced: ActiveMatch[] = [];
-    let fullMatch: SequenceRegistration | null = null;
+    const completed: SequenceRegistration[] = [];
 
     for (const match of this._activeMatches) {
+      if (this._resets !== resets) return false;
       clearTimeout(match.timerId);
-      // A match this key does not advance is dropped (not re-added).
-      if (!this._stepMatches(match, event, activeScope, isInput, popupOpen)) continue;
-      consumed = true;
-
       const reg = match.registration;
+      if (now >= match.deadline || !this._stepMatches(reg, match.stepIndex, press)) continue;
+      consumed = true;
       if (match.stepIndex + 1 >= reg.parsedSteps.length) {
-        // An active-scope registration beats a global one.
-        if (!fullMatch || (fullMatch.scope !== activeScope && reg.scope === activeScope)) {
-          fullMatch = reg;
-        }
+        completed.push(reg);
       } else {
-        advanced.push(this._createMatch(reg, match.stepIndex + 1));
+        advanced.push(this._createMatch(reg, match.stepIndex + 1, now));
+      }
+    }
+    if (this._resets !== resets) return false;
+
+    let fullMatch: SequenceRegistration | null = null;
+    for (const reg of completed) {
+      // An active-scope registration beats a global one.
+      if (canStillFire(reg, press) && (!fullMatch || (fullMatch.scope !== activeScope && reg.scope === activeScope))) {
+        fullMatch = reg;
       }
     }
 
     if (fullMatch) {
-      for (const m of advanced) {
-        clearTimeout(m.timerId);
-      }
       this._activeMatches = [];
       this._fireSequence(fullMatch, event);
       return true;
     }
 
     // Active scope first, so scoped sequences report progress before global ones.
-    const started = this._startMatchesForScope(event, activeScope, isInput, popupOpen);
-    if (activeScope !== GLOBAL_SCOPE) {
-      started.push(...this._startMatchesForScope(event, GLOBAL_SCOPE, isInput, popupOpen));
+    const started = this._startMatchesForScope(activeScope, press);
+    if (activeScope !== GLOBAL_SCOPE && this._resets === resets) {
+      started.push(...this._startMatchesForScope(GLOBAL_SCOPE, press));
     }
+    if (this._resets !== resets) return false;
 
-    this._activeMatches = [...advanced, ...started];
+    const pending = this._commitPending(press, advanced, started);
+    return consumed || pending;
+  }
+
+  /** Install every live match before callbacks can reset or destroy their owner. */
+  private _commitPending(press: SequencePress, advanced: ActiveMatch[], started: ActiveMatch[]): boolean {
+    const committed = [...advanced, ...started].filter((m) => canStillFire(m.registration, press));
+    for (const match of committed) {
+      match.timerId = setTimeout(() => {
+        this._activeMatches = this._activeMatches.filter((m) => m !== match);
+      }, match.deadline - press.now);
+    }
+    this._activeMatches = committed;
 
     for (const match of [...started, ...advanced]) {
-      this._firePendingCallback(match.registration, match.stepIndex);
+      if (canStillFire(match.registration, press)) this._firePendingCallback(match);
     }
 
-    return consumed || started.length > 0;
+    return committed.length > 0;
   }
 
-  /** A match at `stepIndex` that drops itself from the active matches after the registration's timeout. */
-  private _createMatch(registration: SequenceRegistration, stepIndex: number): ActiveMatch {
-    const match: ActiveMatch = { registration, stepIndex, timerId: undefined };
-    match.timerId = setTimeout(() => {
-      this._activeMatches = this._activeMatches.filter((m) => m !== match);
-    }, registration.timeout);
-    return match;
+  /** A match waiting for `stepIndex`, expiring `timeout` after `now`. Its timer is armed on commit. */
+  private _createMatch(registration: SequenceRegistration, stepIndex: number, now: number): ActiveMatch {
+    return { registration, stepIndex, deadline: now + registration.timeout, timerId: undefined };
   }
 
-  /**
-   * Whether `event` is the next step of `match`, for a registration that is
-   * live in the active scope, enabled, and not suppressed by an open popup or
-   * a focused input.
-   */
-  private _stepMatches(
-    match: ActiveMatch,
-    event: KeyboardEvent,
-    activeScope: string,
-    isInput: boolean,
-    popupOpen: boolean,
-  ): boolean {
-    const reg = match.registration;
-    if (!this._isRegistrationActiveInScope(reg, activeScope)) return false;
-    if (!this._isRegistrationEnabled(reg)) return false;
+  private _stepMatches(reg: SequenceRegistration, index: number, press: SequencePress): boolean {
+    if (!canStillFire(reg, press)) return false;
+    const { activeScope, popupOpen, isInput, event } = press.context;
+    if (reg.scope !== activeScope && reg.scope !== GLOBAL_SCOPE) return false;
     if (reg.suppressInPopups && popupOpen) return false;
-    // match.stepIndex is in [0, parsedSteps.length) by construction.
-    const nextStep = reg.parsedSteps[match.stepIndex]!;
-    // If focused into an input mid-sequence, drop matches that suppress in inputs
-    if (resolveIgnoreInputs(reg.ignoreInputs, nextStep) && isInput) return false;
-    return matchesKeyboardEvent(event, nextStep);
+    const step = reg.parsedSteps[index]!;
+    if (isInput && resolveIgnoreInputs(reg.ignoreInputs, step)) return false;
+    return matchesKeyboardEvent(event, step) && this._enabledForPress(reg, press);
+  }
+
+  /** Overlapping prefixes can advance and start the same sequence on one press. */
+  private _enabledForPress(reg: SequenceRegistration, press: SequencePress): boolean {
+    if (typeof reg.enabled === "boolean") return reg.enabled;
+    const results = (press.enabled ??= new Map());
+    let enabled = results.get(reg);
+    if (enabled === undefined) {
+      enabled = this._isRegistrationEnabled(reg);
+      results.set(reg, enabled);
+    }
+    return enabled && this._resets === press.resets && canStillFire(reg, press);
   }
 
   /** Runs a completed sequence's callback, honoring its preventDefault/stopPropagation options. */
   private _fireSequence(reg: SequenceRegistration, event: KeyboardEvent): void {
     if (reg.preventDefault) event.preventDefault();
     if (reg.stopPropagation) event.stopPropagation();
-    try {
-      reg.callback(event, {
-        hotkey: reg.sequence.join(" "),
-        parsedHotkey: reg.parsedSteps.at(-1)!,
-        scope: reg.scope,
-      });
-    } catch (error) {
-      Log.error(
-        `Sequence callback threw for [${reg.sequence.join(", ")}]`,
-        error instanceof Error ? error : String(error),
-        LOG_COMPONENT,
-      );
-    }
-  }
-
-  private _isRegistrationActiveInScope(reg: SequenceRegistration, activeScope: string): boolean {
-    return reg.scope === activeScope || reg.scope === GLOBAL_SCOPE;
+    const lastStep = reg.parsedSteps.at(-1)!;
+    invokeCallback(
+      () =>
+        reg.callback(event, {
+          hotkey: reg.sequence.join(" "),
+          parsedHotkey: { ...lastStep, modifiers: [...lastStep.modifiers] },
+          scope: reg.scope,
+        }),
+      `Sequence callback for "${reg.hotkey}"`,
+      LOG_COMPONENT,
+    );
   }
 
   private _isRegistrationEnabled(reg: SequenceRegistration): boolean {
@@ -404,35 +352,19 @@ export default class SequenceManager {
     }
   }
 
-  /**
-   * New matches for the registrations in `scope` whose first step is `event`.
-   */
-  private _startMatchesForScope(
-    event: KeyboardEvent,
-    scope: string,
-    isInput: boolean,
-    popupOpen: boolean,
-  ): ActiveMatch[] {
+  private _startMatchesForScope(scope: string, press: SequencePress): ActiveMatch[] {
     const started: ActiveMatch[] = [];
     const keyMap = this._scopeKeyIndex.get(scope);
     if (!keyMap) return started;
 
-    const candidateKeys = getCandidateKeys(event);
-
-    for (const candidateKey of candidateKeys) {
+    for (const candidateKey of getCandidateKeys(press.context.event)) {
       const regSet = keyMap.get(candidateKey);
       if (!regSet) continue;
 
       for (const reg of regSet) {
-        const firstStep = reg.parsedSteps[0]!;
-        if (resolveIgnoreInputs(reg.ignoreInputs, firstStep) && isInput) continue;
-
-        if (!this._isRegistrationEnabled(reg)) continue;
-        if (reg.suppressInPopups && popupOpen) continue;
-
-        if (!matchesKeyboardEvent(event, firstStep)) continue;
-
-        started.push(this._createMatch(reg, 1));
+        if (this._resets !== press.resets) return started;
+        if (!this._stepMatches(reg, 0, press)) continue;
+        started.push(this._createMatch(reg, 1, press.now));
       }
     }
 
@@ -440,28 +372,26 @@ export default class SequenceManager {
   }
 
   /**
-   * Skips a registration that an earlier callback of the same keydown
-   * unregistered, directly or by destroying the manager.
+   * Skips a match that an earlier callback of the same keydown discarded by
+   * unregistering or disabling its registration, resetting, or destroying the
+   * manager.
    */
-  private _firePendingCallback(reg: SequenceRegistration, stepIndex: number): void {
-    if (!reg.active) return;
+  private _firePendingCallback(match: ActiveMatch): void {
+    if (!this._activeMatches.includes(match)) return;
+    const { registration: reg, stepIndex } = match;
     const callback = reg.onPending;
     if (!callback) return;
 
-    try {
-      callback({
-        sequence: [...reg.sequence],
-        completedSteps: stepIndex,
-        totalSteps: reg.parsedSteps.length,
-        // stepIndex is < sequence.length when this fires (callers gate on mid-sequence progress).
-        nextKey: reg.sequence[stepIndex]!,
-      });
-    } catch (error) {
-      Log.error(
-        `Sequence pending callback threw for [${reg.sequence.join(", ")}], step ${stepIndex}`,
-        error instanceof Error ? error : String(error),
-        LOG_COMPONENT,
-      );
-    }
+    invokeCallback(
+      () =>
+        callback({
+          sequence: [...reg.sequence],
+          completedSteps: stepIndex,
+          totalSteps: reg.parsedSteps.length,
+          nextKey: reg.sequence[stepIndex]!,
+        }),
+      `Pending callback for "${reg.hotkey}" at step ${stepIndex}`,
+      LOG_COMPONENT,
+    );
   }
 }

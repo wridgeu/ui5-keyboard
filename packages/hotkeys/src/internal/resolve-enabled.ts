@@ -1,4 +1,5 @@
 import Log from "sap/base/Log";
+import { observeRejection } from "./callbacks";
 
 /**
  * Resolves a registration's `enabled` option to a concrete boolean.
@@ -9,9 +10,12 @@ import Log from "sap/base/Log";
  * registration in that log; `logComponent` is the caller's.
  */
 export function resolveEnabled(enabled: boolean | (() => boolean), label: string, logComponent: string): boolean {
-  if (typeof enabled !== "function") return enabled;
   try {
-    return enabled();
+    const result = typeof enabled === "function" ? enabled() : enabled;
+    if (typeof result === "boolean") return result;
+    // A JavaScript caller can accidentally supply an async predicate.
+    observeRejection(result, `enabled() for ${label}`, logComponent);
+    return false;
   } catch (error) {
     Log.warning(`enabled() threw for ${label}`, error instanceof Error ? error : String(error), logComponent);
     return false;
