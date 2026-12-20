@@ -1,3 +1,5 @@
+import "@ui5/webcomponents-base/dist/FontFace.css";
+
 // Import the source ESM entry so Vite transpiles TS on the fly and
 // deduplicates the UI5 WC framework. No tsc pre-build needed.
 import { KioskKeyboard } from "../../src/bundle.esm.ts";

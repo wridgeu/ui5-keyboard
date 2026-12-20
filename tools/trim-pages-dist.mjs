@@ -1,8 +1,6 @@
 // Trims the self-hosted GitHub Pages demo dist (packages/demo-app/dist) after a
-// `ui5 build --all` with the SAPUI5 framework (ui5-pages.yaml). `--all` bundles
-// the entire sap.ushell dependency closure (~525 MB); this prunes it down to the
-// subset the keyboard launchpad actually loads (~140 MB) using three production
-// trims, each scoped to assets the running FLP never requests:
+// `ui5 build --all` with the SAPUI5 framework (ui5-flp.yaml). `--all` bundles
+// the entire sap.ushell dependency closure. Remove unused assets in three steps.
 //
 //  1. Minified-only: drop *-dbg.js debug duplicates and *.js.map source maps
 //     (never requested unless data-sap-ui-debug=true) plus *.less sources
@@ -13,7 +11,7 @@
 //     runtime; drop the specialist libraries sap.ushell declares but a keyboard
 //     launchpad never loads (3D viewport, charts, rich-text, cards, ...).
 //
-// Run via `npm run build:pages`. Pinned to SAPUI5 1.149.0; revisit the keep/drop
+// Run via `npm run build:pages`. Pinned to SAPUI5 1.154.0; revisit the keep/drop
 // lists on a framework bump.
 
 import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
@@ -29,11 +27,9 @@ if (!existsSync(resources)) {
 }
 
 // Top-level resources/sap/* libraries to keep; every other sap/* dir is dropped.
-// This is the exact set the running fiori2 FLP requests at runtime (verified by
-// loading the built flp.html headless): sap.ui, sap.m, sap.ushell, sap.fe, and
-// sap.f. sap.f is a declared sap.ushell dependency that its renderer loads
-// (sap/f/library.js); omitting it 404s the shell bootstrap, so it must stay.
-const KEEP_SAP = new Set(["ui", "m", "ushell", "fe", "f"]);
+// The modern sandbox needs sap.tnt for its shell navigation. Keep sap.base
+// with sap.ui.core even for modules normally covered by the Core preload.
+const KEEP_SAP = new Set(["base", "ui", "m", "ushell", "fe", "f", "tnt"]);
 // Specialist resources/sap/ui/* sublibraries the launchpad never loads.
 const DROP_SAP_UI = ["vk", "richtexteditor", "integration", "vbm", "mdc", "commons", "table", "test"];
 // Unused theme variants (the demo runs on sap_horizon; `base` is required).

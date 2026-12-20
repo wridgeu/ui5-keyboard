@@ -319,6 +319,8 @@ try {
   // Strict TypeScript consumer compilation (Bundler + NodeNext, skipLibCheck: false).
   const consumerTs = [
     'import HotkeyManager from "ui5/hotkeys/HotkeyManager";',
+    'import type { HotkeyManagerOptions } from "ui5/hotkeys/types";',
+    'import type UIComponent from "sap/ui/core/UIComponent";',
     'import { ConflictBehavior, Platform } from "ui5/hotkeys/library";',
     'import { parseHotkey } from "ui5/hotkeys/parse";',
     'import { formatForDisplay } from "ui5/hotkeys/format";',
@@ -333,6 +335,16 @@ try {
     'group.register("Mod+S", () => {}, { description: "Save", conflictBehavior: ConflictBehavior.Warn });',
     'const parsed = parseHotkey("Mod+S");',
     'const label: string = formatForDisplay("Mod+S");',
+    "declare const component: UIComponent;",
+    "const options: HotkeyManagerOptions = { component, platform: Platform.Mac, isPopoverBlocking: entry => !!entry };",
+    "const owned = new HotkeyManager(options);",
+    "owned.setActive(false);",
+    "const active: boolean = owned.isActive();",
+    'const override = owned.register("Alt+H", () => {}, { overrideNative: true });',
+    "const priority: boolean = owned.getRegistrations()[0]!.overrideNative;",
+    "// @ts-expect-error overrideNative is fixed at registration time",
+    "override.setOptions({ overrideNative: false });",
+    "void [active, priority];",
     "",
     'const custom = new CustomLayout({ name: "custom", rows: qwerty });',
     "const kb = new KioskKeyboard({ layout: KeyboardLayout.Qwerty, docked: true, customLayouts: [custom] });",
@@ -358,6 +370,9 @@ try {
   const repoNodeModules = path.join(repoRoot, "node_modules");
   const consumerNodeModules = path.join(consumerDir, "node_modules");
 
+  if (existsSync(path.join(consumerNodeModules, "@sapui5/types"))) {
+    throw new Error("Installing the UI5 libraries pulled SAPUI5 types into the OpenUI5 consumer.");
+  }
   const tsc = resolveInstalledBin("typescript", "tsc");
 
   for (const moduleResolution of ["Bundler", "NodeNext"]) {
@@ -373,10 +388,18 @@ try {
             strict: true,
             noEmit: true,
             skipLibCheck: false,
-            typeRoots: [consumerNodeModules, path.join(repoNodeModules, "@types"), repoNodeModules],
-            types: ["@openui5/types", "jquery", "qunit", "ui5-lib-hotkeys", "ui5-lib-kiosk-keyboard"],
+            // Exposing the whole workspace here would hide leaked shell type references.
+            typeRoots: [consumerNodeModules, path.join(repoNodeModules, "@types")],
+            types: [
+              path.join(repoNodeModules, "@openui5/types"),
+              "jquery",
+              "qunit",
+              "ui5-lib-hotkeys",
+              "ui5-lib-kiosk-keyboard",
+            ],
           },
           files: ["consumer.ts"],
+          include: ["node_modules/ui5-lib-hotkeys/resources/**/*.d.ts"],
         },
         null,
         2,
