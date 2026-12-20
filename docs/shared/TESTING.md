@@ -18,7 +18,19 @@ The suites drive two browser stacks, and `npm install` provisions only one of th
 - **QUnit** (`test:qunit`, `test:hotkeys`, the QUnit half of `test:kiosk`) runs on the Chrome that `puppeteer`'s install script downloads during `npm install`. If that download was skipped (a cached `node_modules`, `PUPPETEER_SKIP_DOWNLOAD`), run `node node_modules/puppeteer/install.mjs`.
 - **Playwright** runs the kiosk and webc e2e/visual suites and the webc component suite (`test:kiosk-webc:component`, through `@web/test-runner-playwright`). Its browser is not installed by `npm install`: run `npx playwright install chromium` once. The webc unit suite (`test:kiosk-webc`, Vitest on jsdom) needs no browser.
 - **Free ports.** Each suite serves on a fixed port (see [Port Map](#port-map)); a dev server left running on one fails the QUnit port check or collides with a Playwright `webServer`.
-- **The FLP suite** (`test:kiosk:e2e:flp`) serves the demo app through `packages/demo-app/ui5-flp.yaml`, whose SAPUI5 framework UI5 Tooling downloads into `~/.ui5` on first use, which takes minutes.
+- **The FLP suite** (`test:kiosk:e2e:flp`) serves [the same SAPUI5 1.154 sandbox as Pages](../../packages/demo-app/README.md#fiori-launchpad-sandbox) at `/flp.html`. Run `npm run build:kiosk-webc` first. UI5 Tooling downloads SAPUI5 into `~/.ui5` on first use.
+
+## Hotkeys and the launchpad
+
+| Check                                                                          | Runtime            | Run from the repository root                                 |
+| ------------------------------------------------------------------------------ | ------------------ | ------------------------------------------------------------ |
+| [Hotkey QUnit suite](../../packages/hotkeys/test/qunit/testsuite.qunit.ts)     | OpenUI5 1.136.18   | `npm run test:hotkeys`                                       |
+| [FLP Playwright suite](../../packages/kiosk-keyboard/playwright.flp.config.ts) | SAPUI5 1.154.0     | `npm run build:kiosk-webc` then `npm run test:kiosk:e2e:flp` |
+| [Installed package and declarations](../../tools/check-package-smoke.mjs)      | Built npm packages | `npm run check:base` includes the package smoke tests        |
+
+The hotkey library declares UI5 1.136 as its minimum. The [lifecycle review](../specs/2026-12-19-hotkeys-lifecycle-adversarial-hypotheses.md) also ran the same QUnit suite with OpenUI5 1.120.51 and 1.154.0. These are additional compatibility checks. Keep the configured version for the normal suite.
+
+For priority regressions, exercise an unclaimed shortcut on the same target as the blocked one. Check the native action and browser cancellation as well as the app callback. The [FLP tests](../../packages/kiosk-keyboard/test/e2e/flp-hotkeys.spec.ts) use a real shell and inject test-only manifest settings for commands and keep-alive. The [router tests](../../packages/hotkeys/test/qunit/router-integration.qunit.ts) use UI5's listener snapshots.
 
 ## Component Tests (`kiosk-keyboard-webc`)
 
@@ -83,7 +95,7 @@ Each package drives Playwright from configs at its **package root** (not inside 
 | Config                      | Package | Purpose                                                                                                                                                                          |
 | --------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `playwright.config.ts`      | both    | e2e + visual; `desktop` project plus the `phone-*`/`tablet` matrix                                                                                                               |
-| `playwright.flp.config.ts`  | kiosk   | FLP sandbox suites (`flp-*.spec.ts`: the lifecycle suite and the demo-route checks; separate `ui5 serve --config ui5-flp.yaml`)                                                  |
+| `playwright.flp.config.ts`  | kiosk   | FLP sandbox, native shortcut and command priority, keep-alive and demo routes (`ui5 serve --config ui5-flp.yaml`)                                                                |
 | `playwright.docs.config.ts` | both    | On-demand README screenshot generation; kiosk runs `readme-screenshots.spec.ts` on port 8085, webc serves `test/pages/key-style-demo.html` from its own Vite server on port 8087 |
 
 Within `playwright.config.ts`, projects share a single `webServer` and differ only by emulated device:
@@ -256,7 +268,7 @@ Both packages are always run one after the other: they are CPU-bound Playwright 
 npm run test:hotkeys              # Hotkeys QUnit
 npm run test:kiosk                # Kiosk QUnit + desktop e2e
 npm run test:kiosk:e2e            # Kiosk desktop e2e only (no QUnit)
-npm run test:kiosk:e2e:flp        # FLP sandbox e2e: lifecycle + demo routes (SAPUI5 sandbox)
+npm run test:kiosk:e2e:flp  # Shell shortcuts, commands, lifecycle and demo routes
 npm run test:kiosk:e2e:docs       # Regenerate README kiosk screenshots
 npm run test:kiosk-webc           # Kiosk webc unit tests (Vitest)
 npm run test:kiosk-webc:component # Kiosk webc integration tests (Web Test Runner)

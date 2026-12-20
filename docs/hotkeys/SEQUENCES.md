@@ -1,106 +1,52 @@
-# Multi-Key Sequences
+# Multi-key sequences
 
-> **Status: Implemented.** `SequenceManager` class in `src/internal/SequenceManager.ts`.
-
-Multi-key sequence support for vim-style `g g`, Emacs-style `C-x C-s`, and VS Code-style `Ctrl+K Ctrl+S` patterns.
-
-## Usage
+Register a space-separated string on the [component manager or a controller group](../../packages/hotkeys/README.md#registration-group). Each step is an ordinary chord. `"Ctrl+K Ctrl+C"` has two steps. The timeout applies between steps.
 
 ```ts
-import HotkeyManager from "ui5/hotkeys/HotkeyManager";
-
-const manager = new HotkeyManager();
-
-// Register a two-key sequence (space-separated string)
-manager.register(
-  "Ctrl+K Ctrl+C",
-  (event) => {
-    // Comment selection
-  },
-  {
-    description: "Comment selection",
-    timeout: 1000, // ms between keys (default: 1000)
-  },
-);
-
-// Register a simple two-key sequence without modifiers
-manager.register(
-  "G G",
-  (event) => {
-    // Go to top
-  },
-  {
-    description: "Go to top",
-    scope: "editor",
-  },
-);
+const inbox = group.register("G I", () => router.navTo("inbox"), {
+  scope: "overview",
+  description: "Go to inbox",
+  timeout: 1000,
+  onPending: ({ nextKey }) => showHint(nextKey),
+});
 ```
 
-`SequenceManager` is an internal class managed by `HotkeyManager`. Access sequence functionality through `HotkeyManager.register()`. A space-separated hotkey string is automatically detected as a sequence. The `SequenceManager` receives pre-filtered key events from the EventDispatcher pipeline (step 6, after hotkey matching) and reads the active scope from `HotkeyManager` for scope-based filtering.
+The [sequence demo](../../packages/demo-app/webapp/controller/HotkeysSequences.controller.ts) combines hints for `G I` and `G S`. It clears the hint on completion, timeout and disable, and clears its own timer on view exit.
 
-## Architecture
+## Matching a press
 
-### How It Works
+[`HotkeyManager`](../../packages/hotkeys/src/HotkeyManager.ts) creates a [`SequenceManager`](../../packages/hotkeys/src/internal/SequenceManager.ts) on the first sequence registration. The sequence matcher receives the same event, scope, field and popup state as the chord matcher. It runs after ordinary chords if the press is still current. The [dispatcher](./ARCHITECTURE.md#dispatch-pipeline) has already given the shell, UI5 commands and focused controls a chance to act.
 
-1. On each keydown, check if the key matches the _first key_ of any registered sequence or the _next expected key_ in an in-progress sequence.
-2. If it matches the first key, start a timer (default 1000ms) and add to active matches. Fire the pending callback to inform the UI.
-3. If the next key arrives within the timeout and matches, advance the pointer. Fire the pending callback again.
-4. If the full sequence completes, clear all active matches, then call `preventDefault()` and `stopPropagation()` as the registration's flags allow and fire the callback.
-5. If the timeout expires or a non-matching key is pressed, the active match is dropped. Pending matches are also dropped when a key is swallowed by a suspend guard or a recording `HotkeyRecorder`, or when a hotkey callback takes a suspend guard on the same keydown. Modifier-only presses, IME composition and Windows AltGr input are filtered out before this step and leave pending matches intact.
+1. For each pending match, clear the old timer. A step at or beyond its deadline expires, even if the browser has delayed the timer. A wrong key drops the match.
+2. Choose one completed binding, preferring the active scope over global. Clear all pending matches before invoking its callback. Only completion applies `preventDefault` and `stopPropagation`.
+3. If nothing completed, look for new starts using the first-key index in the active scope and then global. One key can advance a match and start another. An overlapping prefix evaluates the same registration's `enabled` predicate once per press.
+4. Commit new and advanced matches and arm their timers before calling `onPending`. An earlier callback can remove a binding or destroy the manager. Recheck each remaining notification before delivery.
 
-### Scope Integration
+A binding must be active and unchanged since keydown capture. Registrations installed by a chord callback cannot claim the same press. Each step checks the current input and popup policy. A repeat, modifier alone, IME composition or Windows AltGr input never advances a sequence.
 
-Sequences use the same two-pass matching as `HotkeyManager`: active scope first, then global. The active scope is read via a scope-provider callback supplied by `HotkeyManager` (no reverse singleton lookup) on each keydown.
+## Shared prefixes and priority
 
-### Pending Callback
+| Registered                     | Input                           | Result                                                                                             |
+| ------------------------------ | ------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `G I` and `G S`                | G, S                            | Both report progress on G. Only `G S` completes.                                                   |
+| `G` and `G G`                  | G, G                            | The chord runs on both presses. The sequence completes on the second if dispatch is still current. |
+| `G I` in global and `overview` | G, I while `overview` is active | Only the scoped sequence completes.                                                                |
+| `G I` and `G I S`              | G, I, S                         | The shorter sequence completes on I and clears the longer match.                                   |
+| `G I` and `S A`                | G, S, A                         | S drops `G I` and starts `S A`.                                                                    |
 
-Applications can display mid-sequence progress using the per-registration `onPending` callback:
+A successful capture override ends the press before sequence matching. A sequence cannot request `overrideNative: true`. Element targets and duplicate-chord conflict policies do not apply to sequences.
 
-```ts
-manager.register(
-  "G E",
-  (event) => {
-    router.navTo("editor");
-  },
-  {
-    description: "Go to editor",
-    onPending: (info) => {
-      // info.completedSteps: number of matched keys so far
-      // info.totalSteps: total keys in the sequence
-      // info.nextKey: the next expected key string
-      // info.sequence: the full sequence array
-      statusBar.setText(`${info.completedSteps}/${info.totalSteps} - next: ${info.nextKey}`);
-    },
-  },
-);
-```
+## Progress and cancellation
 
-`onPending` dies with the registration, so no manual cleanup needed. When the handle is unregistered (or the group is destroyed), the callback is gone.
+`onPending` receives a copy of the sequence steps, `completedSteps`, `totalSteps` and `nextKey`. It reports intermediate matches only. If your UI displays a hint, arrange to dismiss it on timeout too. `inbox.setOptions({ onPending: null })` stops future notifications.
 
-### Options
+| Transition                                                      | What happens                                                                                                      |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `setOptions({ enabled: false })` or unregister                  | Drop progress and timers for that binding. Re-enabling starts fresh.                                              |
+| Set a new `timeout`                                             | Use it for newly matched steps. Existing deadlines stay in place.                                                 |
+| Scope change, recording starts, dispatch guard acquired         | Reset all progress, even if the guard is released before the next key.                                            |
+| Loss of app ownership, window blur, hidden page or deactivation | Clear progress with the other transient keyboard state.                                                           |
+| Native handler consumes a key                                   | Break the sequence. If propagation stopped before window bubble, the next capture discards the interrupted press. |
+| Group or manager destruction                                    | Release the affected registrations, callbacks and timers.                                                         |
 
-| Option             | Type                       | Default        | Description                                                     |
-| ------------------ | -------------------------- | -------------- | --------------------------------------------------------------- |
-| `description`      | `string`                   | `""`           | Human-readable description                                      |
-| `timeout`          | `number`                   | `1000`         | Timeout in ms between keys before reset; must be finite and > 0 |
-| `scope`            | `string`                   | `"__global__"` | Scope for filtering                                             |
-| `enabled`          | `boolean \| () => boolean` | `true`         | Whether the sequence is active                                  |
-| `ignoreInputs`     | `boolean \| "auto"`        | `"auto"`       | Suppress in inputs; auto allows Ctrl/Meta combos and Escape     |
-| `preventDefault`   | `boolean`                  | `true`         | Call `event.preventDefault()` when the full sequence matches    |
-| `stopPropagation`  | `boolean`                  | `true`         | Call `event.stopPropagation()` when the full sequence matches   |
-| `suppressInPopups` | `boolean`                  | `true`         | Suppress this sequence when a UI5 dialog or popover is open     |
-| `onPending`        | `SequencePendingCallback`  | -              | Per-registration mid-sequence progress callback                 |
-
-## Design Decisions
-
-### Separate Class (not on HotkeyManager)
-
-Sequences are implemented as a separate `SequenceManager` class with its own matching algorithm. This keeps the core `HotkeyManager` focused on single-chord hotkeys. The two systems share scope state and the centralized EventDispatcher. Step 6 of the dispatch pipeline calls `SequenceManager.processKeyEvent()` after hotkey matching (step 5).
-
-### No Standalone Hotkey Conflict Resolution
-
-The current implementation does not delay standalone hotkeys when they share a prefix with a sequence. If `G` is registered as a standalone hotkey and `G G` as a sequence, pressing `G` fires the standalone immediately. The sequence is tracked independently by `SequenceManager`. This avoids adding latency to standalone hotkeys.
-
-### Overlapping Sequences
-
-When two sequences share a prefix (e.g., `G E` and `G G`), both are tracked as active matches after the first key. When the second key arrives, only the matching sequence advances (the other is dropped).
+See the [registration options](../../packages/hotkeys/README.md#sequences) and [sequence tests](../../packages/hotkeys/test/qunit/SequenceManager.qunit.ts).

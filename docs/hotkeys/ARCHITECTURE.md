@@ -1,172 +1,90 @@
 # Architecture
 
-This document describes the internal architecture, design decisions, and edge case handling of the `ui5.hotkeys` library.
-
-## Module Overview
-
-The library is split into focused, single-responsibility modules. The primary source modules, each with a one-line description, are listed under [Project Layout](#project-layout).
-
-`HotkeyManager` is the primary entry point. The package also exposes additional public APIs (`RegistrationGroup`, `KeyStateTracker`, `HotkeyRecorder`, and selected utility modules). `KeyStateTracker` and `HotkeyRecorder` are accessed via factory methods (`manager.getKeyStateTracker()`, `manager.createRecorder()`). Their constructors are internal. Anything under `ui5/hotkeys/internal/*` remains internal-only.
-
-Some top-level entry points are importable but not part of the semver-stable consumer contract. This currently includes utility/helper modules (`parse.ts`, `match.ts`, `platform.ts`, `validate.ts`, `constants.ts`). `format.ts` is the supported exception and remains part of the stable consumer surface.
+[`HotkeyManager`](../../packages/hotkeys/src/HotkeyManager.ts) owns the registrations and scope stack for one application component. [`EventDispatcher`](../../packages/hotkeys/src/internal/event-dispatcher.ts) owns the DOM listeners, focus and key state, dispatch guards and recorders. Both share the component's lifetime. Controllers create shorter-lived [registration groups](../../packages/hotkeys/README.md#registration-group).
 
 ## UI5 Integration
 
-### Library Initialization
+The library initializes with `Lib.init({ apiVersion: 2, … })` and depends only on `sap.ui.core`. The manager extends `sap.ui.base.Object` for metadata and destruction. The single-name form of `sap.ui.require` checks for already loaded `sap.m` and `sap.ushell` modules.
 
-The library uses the modern `Lib.init()` API with `apiVersion: 2`, not the deprecated `sap.ui.core.library.initLibrary()`. It declares a dependency on `sap.ui.core` only. There is no CSS, no i18n, and no controls. This is a pure logic library.
-
-### Class Hierarchy
-
-`HotkeyManager` extends `sap/ui/base/Object` (also known as `BaseObject`), not `ManagedObject`. This is deliberate:
-
-- `BaseObject` provides `destroy()` lifecycle and `getMetadata()` without the overhead of ManagedObject's property/aggregation system.
-- BaseObject does not call `init()` during construction, so class field initializers work safely.
-- The library has no need for data binding, properties, or aggregations.
+[Event ownership](../../packages/hotkeys/src/internal/event-ownership.ts) uses the official `Container` and `AppLifeCycle` types. Only the `sap.ushell` declarations from `@sapui5/types` are in scope alongside OpenUI5 during development. The [package check](../../tools/check-package-smoke.mjs) compiles the published declarations with OpenUI5 alone. The [public API](../../packages/hotkeys/README.md#api-stability) accepts a `UIComponent`.
 
 ### Instance Lifecycle
 
-`HotkeyManager` is a regular class with a public constructor. There is no singleton. The Component creates it in `init()` and destroys it in `exit()`. Controllers access it via `getOwnerComponent().getHotkeyManager()`. `destroy()` tears down all DOM listeners, finalizes all groups, and clears all internal state.
+A `UIComponent` creates one `HotkeyManager` in `init()`. Pass `{ component: this }`, attach the group's router integration, then initialize the router. Controllers obtain the manager from their owner and dispose their own groups. Component exit calls `destroy()` and clears the component's reference to the manager. Destruction detaches DOM listeners, releases the host references, destroys recorders, invalidates guards, finalizes groups and clears registrations.
+
+A retained component forwards deactivation to `setActive(false)` and restoration to `setActive(true)`. An inactive manager ignores keyboard and focus events. It retains scopes, registrations and dispatch guards. See the [FLP component example](../../packages/hotkeys/README.md#flp-component-pattern).
 
 ## Event Handling
 
 ### Listener Setup
 
-Key and blur listeners are owned by a centralized `EventDispatcher` (internal class, created by `HotkeyManager`). Three listeners are attached to `window` and one to `document`:
-
-```ts
-window.addEventListener("keydown", handler, true); // capture phase
-window.addEventListener("keyup", handler, true); // capture phase
-window.addEventListener("blur", handler); // bubble phase
-document.addEventListener("visibilitychange", handler); // hidden -> clear held keys
-```
-
-Using `window` capture ensures the library sees events before any `document` or element-level listeners. This is critical for `preventDefault()`, `stopPropagation()`, and the interceptor mechanism (used by `HotkeyRecorder`).
-
-> **Focus listeners live on the HotkeyManager side, not EventDispatcher.** The `focusin`/`focusout` listeners are attached to `document` in the capture phase and owned by `FocusFallbackTracker`, a helper that `HotkeyManager` instantiates and holds. This is intentional: focus state is consumed exclusively by HotkeyManager's target-scoped matching logic (the focus-path fallback), so it stays co-located with the consumer rather than being routed through the dispatch pipeline.
+One `AbortController` covers the manager's listeners. Window capture sees `keydown` and `keyup`. Ordinary commands run at window bubble. The document supplies `focusin` and `focusout` in capture and `visibilitychange`. Window blur clears transient state. In FLP, the component policy also observes `pointerdown` so a click on non-focusable shell content can change ownership. Deactivation pauses processing. Destruction calls `abort()` once, including for the focus listeners.
 
 ### Dispatch Pipeline
 
-The EventDispatcher runs a deterministic 7-step pipeline on each `keydown`:
+1. **Check activation and ownership.** Reject foreign events before tracking, recording, matching or diagnostics. On loss of ownership, blur, a hidden document or deactivation, drop held keys, recording, focus history and sequence progress.
+2. **Observe keydown in capture.** Snapshot the chord and sequence revisions before updating held keys. Ignore composition, bare modifiers, dead keys and Windows AltGr. Respect an already cancelled event. Plain Escape can end a recording without cancelling the native event.
+3. **Check explicit overrides.** Only single chords registered with `overrideNative: true` compete here. A match ends this manager's processing for the press. The default `stopPropagation: true` prevents it reaching document and UI5 handlers. Otherwise the event proceeds normally. Always yield unclaimed reserved keys.
+4. **Let the shell, UI5 and the focused control act.** An event stopped before window bubble cannot invoke the app. A prevented event or a protected widget key also ends dispatch. When a native listener stops a key before it bubbles, the next capture discards the previous incomplete press before matching.
+5. **Record or suspend.** The active recorder gets first use of an eligible, unclaimed key. A dispatch guard blocks shortcut and sequence callbacks and can emit `UnhandledReason.Suspended`.
+6. **Match ordinary shortcuts, then sequences.** Use the two passes below. A sequence can share a key with an ordinary chord. A scope, activation or popup change during the callback ends the press. Only an unclaimed app key reaches the normal unhandled callback.
 
-```
-keydown event (window capture)
-  │
-  ├─ Step 1: Key state tracking (KeyStateTracker.processKeyDown)
-  │           Always runs, even for modifiers, IME, suspended state
-  │
-  ├─ Step 2: Interceptor check (e.g., HotkeyRecorder)
-  │           If interceptor returns true (or throws) → reset pending sequences, stop
-  │
-  ├─ Step 3: Pre-filter
-  │           Skip if: IME composition, modifier-only, AltGr on Windows
-  │           (getModifierState("AltGraph"), or Ctrl+Alt while AltRight is held)
-  │
-  ├─ Step 4: Suspend guard check
-  │           If any guard active → reset pending sequences, emit unhandled(Suspended), stop
-  │
-  ├─ Step 5: Hotkey dispatch (HotkeyManager._processHotkeys → HotkeyMatcher)
-  │           Pass 1: matcher.matchTargeted() via composedPath() (active scope → global)
-  │           Pass 2: matcher.matchUntargeted() (active scope → global)
-  │           If a callback took a guard → reset pending sequences, stop (steps 6-7 skipped)
-  │
-  ├─ Step 6: Sequence dispatch (SequenceManager.processKeyEvent)
-  │           Returns true if full match OR partial advance
-  │
-  └─ Step 7: Unhandled emission
-             If neither step 5 nor 6 consumed → emit unhandled callback
-```
+A `WeakMap` associates each observed event with its capture snapshot. The dispatcher keeps a `WeakRef` to the current snapshot so a stopped event cannot keep a detached target alive through the manager. The next press still interrupts an unfinished sequence.
+
+A new registration or an update increments the corresponding revision, so it cannot take effect on the key that installed it. Matching rechecks eligibility after a target or enabled predicate returns. Each action receives its own copy of the parsed shortcut and modifiers.
+
+### Callbacks and promises
+
+Chord and sequence dispatch share the event, active scope, input classification and popup state. When an unhandled handler is installed, dispatch records the most specific skip reason and reuses an enabled result already obtained for that candidate.
+
+Action callbacks run synchronously. [Callback handling](../../packages/hotkeys/src/internal/callbacks.ts) observes a returned promise with `Promise.resolve` and logs rejections through `sap/base/Log`. The rejection handler needs only the operation name and log component. The dispatcher never awaits work during browser cancellation. A promise returned by a decision callback cannot grant ownership, enable a shortcut, match a target or exempt a popover. [Application requests](../../packages/hotkeys/README.md#asynchronous-actions) have their own cancellation lifetime.
 
 ### Suspend Guard
 
-`manager.suspendDispatch(reason?)` returns an RAII-style `KeyboardDispatchGuard`. While any guard is active, steps 5-7 are skipped and unhandled fires with `Suspended` reason. Guards are reference-counted; all must be released before dispatch resumes. `release()` is idempotent. Guards are invalidated on `destroy()`. A key swallowed while suspended resets pending sequences, and a guard taken inside a hotkey callback already blocks that keydown's sequence step.
+`suspendDispatch(reason?)` immediately clears sequence progress. Every outstanding guard must be released to resume dispatch. Guards leave held-key tracking and recording active. Use `setActive(false)` when an app leaves the foreground. A guard acquired during a callback also interrupts that press, even if released immediately.
 
 ### Per-registration Guards
 
-Each registration is checked against the following guards before the callback fires:
-
-1. **matchesKeyboardEvent**: the actual key/modifier comparison (checked first for efficiency)
-2. **enabled**: must be `true` (or the guard function must return `true`)
-3. **ignoreRepeat**: skip if `event.repeat` is true and ignoreRepeat is on
-4. **ignoreInputs**: skip if the target is an input and the option says to suppress
-5. **suppressInPopups**: skip if a popup (dialog or popover) is open and the option is on
+A candidate must be active, unchanged since capture, in the correct phase and scope, and enabled. Input and popup policies apply before it can win. For `ignoreRepeat: true` the winning chord still applies its cancellation flags on held repeats, so the browser or a lower-priority binding cannot take over. Its callback runs once. Sequences ignore repeated keydowns.
 
 ### Two-Pass Matching
 
-The matching algorithm lives in `HotkeyMatcher` (`internal/hotkey-matcher.ts`); `HotkeyManager._processHotkeys` only orchestrates, calling `matchTargeted()` then `matchUntargeted()`. The two-pass approach is the core of the scope system. Target-scoped registrations are checked first:
+[`HotkeyMatcher`](../../packages/hotkeys/src/internal/hotkey-matcher.ts) checks these candidates in order in each phase.
 
-1. All target-scoped registrations whose target appears in the event's `composedPath()` are checked, innermost first (active scope → global scope).
-2. If no target match stopped propagation, all untargeted registrations are checked (active scope → global scope).
+1. Targeted registrations in the active scope, then global. Within one scope walk the event path from the inside out. At a node check direct element registrations, same-ID fallbacks and then callback targets.
+2. Untargeted registrations in the active scope, then global. Skip this pass when a targeted match stops propagation or owns an ignored repeat.
 
-A target-scoped match with `stopPropagation: true` (the default) prevents untargeted registrations from firing.
+A target in global scope can therefore outrank an untargeted action in the active scope. The global scope is visited once per pass even when it is on top.
 
-### Target-Scoped Matching via composedPath()
+### Target resolution and rerendering
 
-Target-scoped registrations use `event.composedPath()` for membership checks instead of per-element DOM listeners. The matching follows scope-first, innermost-first semantics:
+[`RegistrationStore`](../../packages/hotkeys/src/internal/registration-store.ts) indexes static targets by object and by the element ID at registration. A replacement node with the same ID can match after a UI5 render. An element without an ID matches by identity only. Changing an element ID in place does not update the index. Retargeting or unregistering removes the old index entry.
 
-1. **Active scope pass**: iterate `composedPath()` from index 0 (innermost) outward. For each node, check if it has target-scoped registrations in the active scope's bucket. The first (innermost) match wins.
-2. **Global scope pass**: only if no active-scope target matched and active scope is not `GLOBAL_SCOPE`.
-3. **Callback-target pass**: only if neither element-target pass matched. Callback targets live in their own bucket and are resolved lazily by calling the callback; one that returns `null`, throws, or resolves to a node outside the path is skipped.
-4. **Skip-reason pass**: for unhandled tracking, iterate off-path targets whose key combo matches the event and record `TargetMismatch`.
+For frequently re-rendered controls prefer `target: () => control.getDomRef() ?? null`. A callback returning `null` skips its binding for that press. A literal `target: null` removes targeting.
 
-For nested **element** targets with the same key, only the **innermost** matching target fires. Callback targets are iterated in registration order and never beat an element target, however deeply nested the callback's node turns out to be.
-
-Registrations within each scope are matched in FIFO order (first registered, first matched).
-
-### Element-Id Fallback for Rerendered Targets
-
-Target-scoped registrations are indexed twice (see `internal/registration-store.ts`): by element object identity and, when the element has an `id`, by that id. UI5 rerenders replace DOM nodes instead of mutating them, so a registration bound to the old node would otherwise go dead after the first rerender. During matching, both indexes are consulted for each `composedPath()` node and their hits are merged: when a node in the path carries the same `id` as a registered (possibly stale, detached) target, the registrations indexed under that id still fire.
-
-Limitations:
-
-- The index key is the element's `id` at registration time. If the `id` attribute is mutated afterwards, the entry under the old id is orphaned and persists until `unregister()` removes the registration.
-- Elements without an `id` are matched by object identity only and do not survive node replacement.
+[`FocusFallbackTracker`](../../packages/hotkeys/src/internal/FocusFallbackTracker.ts) reads `composedPath()` and follows the active element through open shadow roots. For Escape on a generic root, it can reuse a recent, connected focus target. A related blur permits one fallback within 1,200 ms even after a long editing session. Samples use `WeakRef` and `performance.now()`. Both phases reuse the resolved path. The path never establishes event ownership.
 
 ## Scope Stack
 
-A **scope** is an arbitrary string identifier that groups related hotkeys by context. In practice, scopes map to UI5 application concepts:
-
-- **Route names**: view-level scopes like `"main"` or `"detail"` (managed automatically by router integration)
-- **Dialog IDs**: dialog-level scopes like `"confirmDialog"` or `"settingsDialog"` (managed manually via `pushScope()` and the returned handle)
-- **Fragment or component IDs**: any string that meaningfully groups a set of shortcuts
-
-Scopes are not a UI5 framework concept; they are a library-level abstraction. The global scope (`"__global__"`) is always present at the bottom of the stack.
-
-The scope stack is a simple array used as a LIFO stack:
-
-```
-Initial state:          [__global__]
-pushScope("main"):      [__global__, main]
-pushScope("dialog"):    [__global__, main, dialog]     <- active: dialog
-popScope("dialog"):     [__global__, main]              <- active: main
-resetToGlobalScope():   [__global__]                    <- active: global
-```
-
-The global scope is always at the bottom and cannot be popped.
-
-`popScope(scopeId)` removes the topmost entry with that ID, even when other entries sit above it. When no entry has the ID (already released, popped or reset), it logs a warning and changes nothing; only `popScope(GLOBAL_SCOPE)` throws. Prefer the `ScopeHandle` returned by `pushScope()`: its `release()` removes exactly the entry it was returned for, never another entry with the same ID, and is idempotent.
-
-`resetToGlobalScope()` removes all non-global scopes in one call, which is useful when navigating between views where the entire scope context changes.
+Only the top entry and `GLOBAL_SCOPE` participate. `pushScope` returns a handle to an individual entry. `release()` removes that entry even when other entries have since been pushed above it. `popScope(id)` removes the last matching entry. `resetToGlobalScope()` clears everything above global. A stack change interrupts the current press and resets pending sequences.
 
 ### Router Integration
 
-Router integration is **purely additive**. The `HotkeyManager` works without any router: the scope stack, `pushScope()`/`popScope()`, two-pass matching, and the entire dispatch pipeline function independently. Router integration is a convenience that automates scope transitions for route changes.
+[`RegistrationGroup`](../../packages/hotkeys/src/RegistrationGroup.ts) attaches to the UI5 router's `beforeRouteMatched` and `bypassed` events. It replaces its own entry in place, preserving any manually pushed overlays above it. A bypass releases the route entry. Without a router, callers manage their own scopes.
 
-`group.enableRouterIntegration(router)` (on `RegistrationGroup`) attaches handlers to the router's `beforeRouteMatched` and `bypassed` events. The group owns one scope stack entry, named after the matched route. On each route change that entry is replaced in place with the new route's name, so entries pushed above it (an open dialog's) stay on top until their owner releases them. If the entry is no longer on the stack (released, or cleared by `resetToGlobalScope()`), the new route's entry is pushed on top.
+The handlers check the identity of the current attachment. UI5 can copy listeners before another listener detaches the group or replaces the router. A stale copy must leave the new scope alone. Group destruction detaches both listeners and releases the route entry.
 
-On `bypassed` (no route matches the hash, so the router displays its not-found target) only the route entry is removed: the not-found target never inherits the previous route's scope. The router never touches manually pushed scopes.
+## Registration lifetime
 
-This removes the need for manual `pushScope`/`popScope` calls in route-based applications. Each route name becomes a scope ID, and controllers register their hotkeys with `scope: "routeName"`.
+Chords and sequences share [option updates](../../packages/hotkeys/src/internal/registration-options.ts) and [handle cleanup](../../packages/hotkeys/src/internal/registration-handle.ts). Target changes go through conflict resolution and reindexing. A sequence timeout is validated before updating the registration.
 
-Applications that do not use routing (reuse components, embedded components, non-routed UIs) use `pushScope()` and release the returned handle, or register everything on the global scope.
-
-Router integration lives on `RegistrationGroup`, not on `HotkeyManager`. This ties the router listener and its route scope entry to the group's lifecycle: `destroyAll()` automatically detaches the listener and releases the group's route scope entry. Since `HotkeyManager.destroy()` finalizes all groups, router cleanup is guaranteed on either path. Calling `enableRouterIntegration()` again on the same group silently replaces the previous router listener.
+A `WeakMap` links each group-owned handle to its group's set. Unregistering, replacing a conflict or destroying the manager removes the handle from that set immediately and drops its live actions. A retained handle can still report metadata without retaining the callback, target or manager. Released scopes and guards also drop their owner. Destroyed recorders release their callbacks.
 
 ## Hotkey Parsing
 
 ### Input Format
 
-Hotkey strings use `+` as the separator between modifiers and key:
+Use `+` between modifiers and the action key.
 
 ```
 "Mod+S"           -> platform-aware save
@@ -176,22 +94,18 @@ Hotkey strings use `+` as the separator between modifiers and key:
 "Escape"          -> single key
 ```
 
-Whitespace separates sequence steps, and `register()` and `validateHotkey()` split on it through the same `parseSequenceSteps()`: `"Ctrl+K Ctrl+S"` is a two-step sequence, and `"Ctrl + S"` is the three steps `Ctrl`, `+`, `S`, rejected because `Ctrl` names no key.
+`register()` and `validateHotkey()` both use `parseSequenceSteps()`. Whitespace separates sequence steps. `"Ctrl+K Ctrl+S"` has two valid steps. `"Ctrl + S"` is invalid because the first step, `Ctrl`, has no action key.
 
 ### Modifier Normalization
 
-All modifier names are normalized to their canonical form:
-
-| Input                    | Canonical                                 |
-| ------------------------ | ----------------------------------------- |
-| `Ctrl`, `Control`        | `Control`                                 |
-| `Cmd`, `Command`, `Meta` | `Meta`                                    |
-| `Option`, `option`       | `Alt`                                     |
-| `Mod`                    | `Meta` on mac, `Control` on windows/linux |
+| Input                    | Canonical                                       |
+| ------------------------ | ----------------------------------------------- |
+| `Ctrl`, `Control`        | `Control`                                       |
+| `Cmd`, `Command`, `Meta` | `Meta`                                          |
+| `Option`, `option`       | `Alt`                                           |
+| `Mod`                    | `Meta` on macOS, `Control` on Windows and Linux |
 
 ### Key Normalization
-
-Keys are normalized via an alias map:
 
 | Input                         | Normalized                                        |
 | ----------------------------- | ------------------------------------------------- |
@@ -206,221 +120,73 @@ The canonical output format places modifiers in a fixed order (Control, Alt, Shi
 
 ## KeyboardEvent Matching
 
-`matchesKeyboardEvent(event, parsed)` performs the actual comparison between a browser `KeyboardEvent` and a `ParsedHotkey` structure.
+[`matchesKeyboardEvent`](../../packages/hotkeys/src/internal/match.ts) requires all four modifier flags to match. It compares single characters case-insensitively and normalized special keys exactly. `event.key` supplies the primary candidate.
 
-### Exact Modifier Match
+| Additional candidate from `event.code` | Condition                      | Example                                    |
+| -------------------------------------- | ------------------------------ | ------------------------------------------ |
+| `KeyA` through `KeyZ`                  | The primary key is outside A–Z | Option+D producing `∂` can match `Alt+D`.  |
+| `Digit0` through `Digit9`              | Shift or Alt is held           | Shift+4 producing `$` can match `Shift+4`. |
 
-All four modifier flags must match exactly. If the parsed hotkey specifies Ctrl+S, the event must have `ctrlKey: true` and all other modifier keys (`shiftKey`, `altKey`, `metaKey`) must be `false`. This prevents Ctrl+Shift+S from accidentally matching a Ctrl+S registration.
-
-### Key Matching with Fallback
-
-The primary match uses `event.key`:
-
-- Single characters: case-insensitive comparison
-- Special keys (Escape, Enter, F1-F12, etc.): exact match
-
-`getCandidateKeys(event)` adds a key from `event.code` alongside `event.key`, and only in the two cases where a modifier rewrote the character the key would otherwise type:
-
-**macOS Option+letter:**
-
-Pressing Option+D on macOS produces `event.key = "∂"` (partial derivative symbol), but `event.code = "KeyD"`. The letter from `event.code` is added only when `event.key` is not itself a letter, which lets Alt+D match.
-
-**Shift or Option + digit:**
-
-Pressing Shift+4 produces `event.key = "$"` and macOS Option+3 produces `"£"`, while `event.code` still reports `Digit4` / `Digit3`. The digit from `event.code` is added only while Shift or Alt is held, which lets Shift+4 and Alt+3 match.
-
-Both fallbacks are gated because a non-US layout maps a physical key to a different character. An ungated fallback turns one press into two candidates and fires two hotkeys: on QWERTZ the physical `KeyZ` types `y` and would match both Mod+Y and Mod+Z, and on AZERTY the unshifted `Digit1` types `&` and would match the hotkey `1`.
+These conditions keep QWERTZ `KeyZ` typing `y` from also matching Z and unshifted AZERTY `Digit1` typing `&` from matching 1. The [native reservation check](../../packages/hotkeys/src/internal/native-keys.ts) additionally accounts for the numeric key codes used by the launchpad.
 
 ## Input Element Detection
 
-`isInputElement(target)` determines whether an event target is an editable text field. It returns `true` for:
+The [input check](../../packages/hotkeys/src/internal/dom.ts) includes editable text, number, date and time inputs, editable text areas, selects, inherited `contentEditable` and descendants of ARIA text boxes, search boxes and combo boxes.
 
-- `<input>` elements with text-like types that are not `readonly`: text, password, email, number, search, tel, url, date, datetime-local, month, time, week
-- `<textarea>` elements that are not `readonly`
-- `<select>` elements
-- Any element with `contentEditable` set (checked via `element.isContentEditable`, which correctly handles inherited values)
+Read-only fields and button-like inputs do not accept ordinary typed text. The focused-control check still protects text selection, copy, navigation, value help and native activation. For open shadow roots the dispatcher uses the original composed path.
 
-It returns `false` for button-like input types (button, submit, reset, checkbox, radio, etc.) and for `readonly` text inputs and textareas, since neither accepts typed text - a hotkey should still fire there.
-
-### Smart Auto Mode
-
-When `ignoreInputs` is set to `"auto"` (the default), the library resolves the effective value per registration:
-
-- **Ctrl/Meta combos and Escape:** `ignoreInputs` resolves to `false` (shortcut fires even in inputs). Rationale: Ctrl+S for save should work everywhere, and Escape is universally expected to dismiss/cancel.
-- **Single keys and Alt/Shift-only combos:** `ignoreInputs` resolves to `true` (shortcut is suppressed in inputs). Rationale: pressing "G" in a text field should type "G", not trigger a shortcut.
+With `ignoreInputs: "auto"`, Ctrl or Meta combinations and Escape can match in fields when still unclaimed. Single keys and Alt- or Shift-only combinations are suppressed in fields.
 
 ## Popup Suppression
 
-When `suppressInPopups: true` is set on a registration, the library checks whether a UI5 popup (dialog or popover) is currently open before firing the callback.
+`suppressInPopups` defaults to `true`. A menu on the event's composed path counts as a popup. On OpenUI5 1.136, `sap.m.Menu` uses a unified menu that does not register with `sap.m.InstanceManager`. Checking `role="menu"` protects the focused menu without disabling app actions elsewhere. The library also probes `sap/m/InstanceManager` synchronously through `sap.ui.require(name)` when needed. This lookup never loads `sap.m`.
 
-The check uses `sap.m.InstanceManager.hasOpenDialog()` and `sap.m.InstanceManager.hasOpenPopover()`, but `sap.m` may not be loaded in all applications. The library probes the module lazily:
-
-1. On each keypress that needs the popup check, resolve `sap/m/InstanceManager` via the synchronous `sap.ui.require(name)` lookup (returns the already-loaded module, or `undefined`; never triggers a fetch).
-2. If the module is available, return whether any dialog or popover is open.
-3. If it is not available (`sap.m` not loaded), return `false` (no popup open).
-
-The probe runs on every call rather than being cached, so a `sap.m` that loads later (as the application bootstraps additional libraries) is picked up immediately. This avoids a hard dependency on `sap.m` while still supporting popup detection when the module is available.
+An open dialog always counts. The default for popovers uses `hasOpenPopover()`. A manager with an `isPopoverBlocking` policy inspects `getOpenPopovers()` instead. Only an explicit `false` exempts an entry. An exception leaves suppression active. `sap.m.MessageToast` can register a bare `sap.ui.core.Popup`, and a bare popup can also be interactive. The [demo component](../../packages/demo-app/webapp/Component.ts) tracks only entries added by its own feedback calls in a `WeakSet`. A simultaneous dialog or another popover still blocks ordinary actions.
 
 ## Dialog Escape Interop
 
-Registering an Escape handler requires care when UI5 dialogs are involved. By default, `sap.m.Dialog` closes on Escape via its own internal handler. If the library's Escape handler calls `stopPropagation()`, the dialog never sees the event and cannot close.
+Let `sap.m.Dialog` handle Escape. Use its `escapeHandler` for a close decision and `afterClose` to release any pushed scope. An ordinary Escape shortcut yields to the dialog even if `suppressInPopups` is disabled. A recorder cancels when Escape is observed without consuming the dialog's own close request.
 
-The recommended pattern:
-
-```ts
-// 1. Set escapeHandler on the dialog so UI5 knows Escape is handled
-const dialog = new Dialog({
-  escapeHandler: (promise) => promise.resolve(),
-});
-
-// 2. Register with stopPropagation: false so UI5 still processes the event
-manager.register(
-  "Escape",
-  () => {
-    closeDialog();
-  },
-  {
-    scope: "dialog",
-    suppressInPopups: false, // the default skips hotkeys while a dialog is open
-    preventDefault: false,
-    stopPropagation: false,
-  },
-);
-```
-
-This lets both the library's callback and UI5's native dialog close behavior execute.
+For a dialog-local action, add the dialog as a dependent of its view or create it under the component owner. Register the action in the dialog scope with `suppressInPopups: false`. A scope never grants ownership of a foreign dialog.
 
 ## Display Formatting
 
-`formatForDisplay(hotkey, platform?)` produces platform-native display strings:
+[`formatForDisplay`](../../packages/hotkeys/src/internal/format.ts) formats each sequence step separately. `Mod+Shift+S` becomes `⇧⌘S` on macOS and `Ctrl+Shift+S` on Windows and Linux. Special keys use display symbols or short labels.
 
-**macOS:** Uses modifier symbols without separators, matching native macOS conventions.
+## Sequences and recording
 
-- Control -> special symbol, Option -> special symbol, Shift -> special symbol, Command -> special symbol
-- Example: `"Mod+Shift+S"` on mac becomes the modifier symbols followed by `S`, all concatenated
+After chord handling, the lazy `SequenceManager` advances pending matches and indexes new ones by first key and scope. Each step has a monotonic deadline as well as a timer. Only registrations that were live at capture and remain unchanged can match. See [Multi-Key Sequences](./SEQUENCES.md).
 
-**Windows/Linux:** Uses text labels with `+` separators, matching standard Windows conventions.
+The [key state tracker](../../packages/hotkeys/src/KeyStateTracker.ts) remains active during recording and dispatch suspension. It tracks physical codes separately when two keys report the same value. Releasing one Shift key twice leaves the other held. Trusted events reconcile held modifiers against their flags. Releasing a modifier on macOS also clears non-modifiers whose keyup may have been lost. The tracker sends at most one change notification per key event.
 
-- Control -> `Ctrl`, Alt -> `Alt`, Shift -> `Shift`, Meta -> `Win`
-- Example: `"Mod+Shift+S"` on windows becomes `Ctrl+Shift+S`
-
-Special keys are also replaced with their display forms (arrow symbols, return symbol, etc.) on every platform, including Windows and Linux.
-
-## Edge Cases
-
-| Edge Case                                      | How It Is Handled                                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------------------- |
-| macOS Option+letter produces special character | `event.code` letter fallback, only when `event.key` is not a letter             |
-| Shift/Option+digit produces symbol             | `event.code` digit fallback, only while Shift or Alt is held                    |
-| Non-US layout moves a character to another key | Matching follows `event.key`                                                    |
-| IME composition (CJK input methods)            | Guard on `event.isComposing` and `keyCode === 229`                              |
-| Key repeat from holding a key                  | `ignoreRepeat: true` checks `event.repeat`                                      |
-| Extra modifiers beyond what is registered      | Exact modifier match prevents false positives                                   |
-| Shadow DOM event target retargeting            | `event.composedPath()[0]` for true target                                       |
-| contentEditable inheritance from parent        | `element.isContentEditable` property, not attribute                             |
-| Scope priority                                 | Two-pass matching: active scope first, then global                              |
-| Dialog Escape interop                          | `stopPropagation: false` with dialog `escapeHandler`                            |
-| sap.m not loaded                               | Probe `InstanceManager` via `sap.ui.require` each call; `false` if absent       |
-| Router detach requires listener context        | Group passes `this` as oListener to `detachBeforeRouteMatched`/`detachBypassed` |
-| Nested target-scoped same key                  | Innermost target in composedPath() wins                                         |
-| Target not in composedPath()                   | UnhandledReason.TargetMismatch reported                                         |
-| Dispatch suspended via guard                   | Steps 5-7 skipped, pending sequences reset, UnhandledReason.Suspended reported  |
-| Closed shadow root targets                     | composedPath() stops at boundary, no match                                      |
-| Detached targets                               | No identity match; a same-id node in the path matches (id index)                |
-| Empty composedPath()                           | Fallback to `[event.target, document, window]`                                  |
-| stopPropagation on window capture              | Blocks untargeted listeners (UI5, third-party)                                  |
-
-## Project Layout
-
-```
-packages/hotkeys/
-  src/
-    library.ts           UI5 Lib.init() entry point, apiVersion 2
-    HotkeyManager.ts     Central manager, scope stack, dispatch routing
-    RegistrationGroup.ts Scoped batch registration with auto-cleanup
-    KeyStateTracker.ts   Held-key state tracking
-    HotkeyRecorder.ts    Keyboard shortcut recorder
-    types.ts             All interfaces and type definitions
-    validate.ts          Validation + browser/SAP blocklists (non-stable re-export)
-    constants.ts         Alias maps, display symbols, normalization (non-stable re-export)
-    parse.ts             Hotkey string parsing (non-stable re-export)
-    match.ts             KeyboardEvent matching (non-stable re-export)
-    platform.ts          Platform detection and Mod resolution (non-stable re-export)
-    format.ts            Display formatting helper (stable consumer import)
-    internal/
-      types.ts             Internal type definitions
-      validate.ts          Validation implementation
-      immutable-options.ts Rejects scope/conflictBehavior in setOptions()
-      constants.ts         Alias/symbol map implementation
-      parse.ts             Hotkey string parsing implementation
-      match.ts             KeyboardEvent matching implementation
-      platform.ts          Platform detection implementation
-      format.ts            Display formatting implementation
-      dom.ts               Input element detection
-      SequenceManager.ts   Multi-key sequence matching
-      event-dispatcher.ts  Centralized DOM listener + 7-step pipeline
-      dispatch-core.ts     Internal dispatch helpers
-      internal-token.ts    Runtime instantiation guard symbol
-      scope.ts             Scope string resolution and validation
-      skip-reason.ts       Internal skip-reason models
-      registration-store.ts Live registrations + scope/target/element-id index
-      hotkey-matcher.ts    Two-pass targeted/untargeted matching
-      conflict-resolver.ts Duplicate-registration conflict detection/resolution
-      resolve-enabled.ts   Resolves the enabled option (boolean or predicate)
-      runtime.ts           Lazy popup-open check
-      FocusFallbackTracker.ts Document focus listeners + focus-path fallback
-    manifest.json       Library manifest (descriptor schema v2.0.0)
-  test/qunit/
-    testsuite.qunit.ts  Test suite runner (UI5 Test Starter)
-    *.qunit.ts          Per-module tests plus scenario suites (dialog-scope, router-integration, negative-edge-cases)
-```
-
-For the consuming demo application's structure, see [`packages/demo-app/README.md`](../../packages/demo-app/README.md).
-
-## Additional Modules
-
-### SequenceManager
-
-Multi-key sequence matching (e.g., `G` then `E`). Receives pre-filtered key events from the EventDispatcher pipeline (step 6). Reads the active scope from HotkeyManager for scope-based filtering. Includes the same input-guard logic as HotkeyManager (`ignoreInputs` defaults to `"auto"`). See [SEQUENCES.md](./SEQUENCES.md).
-
-### KeyStateTracker
-
-Tracks which keys are currently held down. Owned by the EventDispatcher, created and destroyed as part of its lifecycle. Accessed via `manager.getKeyStateTracker()`. Receives events from the EventDispatcher pipeline (step 1), always runs, even during recording or suspension. Includes a macOS fix for stuck keys when a modifier is released (Cmd+Tab swallows the Tab keyup). Held modifiers are reconciled against the flags of each trusted key event, so a modifier keyup lost to an OS shortcut or focus change is dropped on the next key event. All held keys clear on window `blur` and when the page becomes hidden. The change callback fires at most once per key event.
-
-### HotkeyRecorder
-
-Records a single keyboard shortcut from user input for "press a key" settings UIs. Created via `manager.createRecorder()`. Implements the `KeyEventInterceptor` interface. When recording, it is set as the EventDispatcher's interceptor (step 2) and blocks all subsequent pipeline steps. Each key it consumes resets pending sequences. Multiple recorders can coexist but only one can be active at a time (starting a second recorder detaches the first).
-
-### validate.ts
-
-Validation utilities (`validateHotkey`, `assertValidHotkey`, `checkHotkey`) and blocklists for browser and SAP Fiori shortcuts. Validation warnings are automatically logged during `register()` for single hotkeys only; sequence registrations are not validated.
+The recorder accepts one fresh, unclaimed press outside editable fields. Starting it resets pending sequences and detaches the previous recorder. Escape, Tab, loss of app focus, blur and deactivation cancel the session. A recorder with `recordTab: true` may record an unclaimed Tab or Shift+Tab after native handlers. Repeats of an accepted key stay out of both dispatch phases until release or a fresh press.
 
 ## Design Context & Alternatives
 
-> Point-in-time comparison against the alternatives listed below; those projects are not tracked for changes.
-
-UI5's built-in `sap.ui.core.CommandExecution` and `ui5-lib-hotkeys` differ mainly in scoping and lifecycle: a focus-bound control-tree scope against a LIFO scope stack with two-pass matching, `ignoreInputs: "auto"`, lazy dialog detection, and router integration. See [Compared to `sap.ui.core.CommandExecution`](../../packages/hotkeys/README.md#compared-to-sapuicorecommandexecution) in the package README for the full feature grid.
+For a view action with focus inside its scope control, consider UI5's native command support. See [the `CommandExecution` comparison](../../packages/hotkeys/README.md#compared-to-sapuicorecommandexecution) for focus, validation, hints and customization.
 
 ### Comparison with TanStack Hotkeys
 
-TanStack Hotkeys shares several design choices used here (conflict behaviors, cross-platform `Mod`). Key differences:
+Both libraries support named scopes, element targets, `Mod`, live options and `enabled` predicates. Their event and ownership models differ.
 
-| Aspect          | TanStack Hotkeys                  | `ui5-lib-hotkeys`                          |
-| --------------- | --------------------------------- | ------------------------------------------ |
-| Scoping         | DOM-based (`target` option)       | Named scope stack (LIFO) + target elements |
-| `enabled`       | Static boolean only               | `boolean \| (() => boolean)`               |
-| Handle mutation | `.callback = fn`, `.setOptions()` | `handle.setOptions()`                      |
-| Type safety     | Template literal union type       | Template literal union type (`Hotkey`)     |
+| Aspect           | TanStack Hotkeys 1.0.1                                 | `ui5-lib-hotkeys`                                              |
+| ---------------- | ------------------------------------------------------ | -------------------------------------------------------------- |
+| Lifetime         | Shared manager per loaded core copy                    | Component-owned manager and registration groups                |
+| Dispatch         | Target and phase listeners, document bubble by default | Window bubble by default, explicit chord overrides in capture  |
+| Scopes           | Multiple active scopes with optional exclusivity       | Stack top plus global fallback, router-managed entry           |
+| Duplicate chords | Warn, error or allow. Tied callbacks can all fire.     | Also supports replace. First eligible match in each pass wins. |
+| Sequences        | Arrays with target and conflict support                | Space-separated strings with per-binding progress callbacks    |
+
+The [TanStack Hotkeys 1.0 review](./TANSTACK-HOTKEYS-V1.md) compares the implementations, reports browser and UI5 packaging experiments, and lists proposed improvements.
 
 ### FLP & Standalone Compatibility
 
-The library works in both standalone apps and SAP Fiori Launchpad (FLP) because:
+With no host options, a standalone manager accepts events across its window. In the launchpad, supply `component` or an explicit `ownsEvent` predicate. A manager that finds `sap/ushell/Container` already loaded and has neither owner setting stays silent and logs a warning. A manager cannot infer who constructed it from the shell's current app during navigation.
 
-- Window-level capture-phase listener, independent of UI5's focus system
-- No `manifest.json` coupling for shortcuts
-- Lazy `sap.m` loading, no hard dependency
-- Manual scope stack, not tied to the FLP shell
+The component policy resolves the current root DOM on each event. Controls in the static area are checked through `Element.closestTo`, `Component.getOwnerComponentFor` and the UI5 parent chain. A custom predicate replaces the component policy and must cover both key and focus events. A host with several standalone roots should supply explicit boundaries.
 
-FLP-reserved and browser shortcuts are tracked in `BROWSER_SHORTCUTS` and `SAP_SHORTCUTS`: `F6` is in both, `Shift+F6` is SAP-only, and `Ctrl+0` is browser-only. Registration warnings are logged when these are used.
+Tile entry, deep links and UI5 rerendering can leave focus on the document body. For those keys the FLP policy checks the visibility of the explicit owner and looks up `AppLifeCycle.getCurrentApplication()` at the time of the key press. It compares `componentInstance` with the supplied owner and rejects Home. A shell interaction rules out a body fallback even while the app remains visible. If the optional service cannot identify a current app, an app focus or pointer interaction is required. Deactivation and window blur clear the fallback.
 
-References: [UI5 CommandExecution focus issue #2788](https://github.com/UI5/openui5/issues/2788), [Fiori Elements keyboard shortcuts](https://ui5.sap.com/sdk/docs/topics/0cd318c83ec5473d9a091c1782d03c21.html), [FLP keyboard shortcuts](https://help.sap.com/docs/btp/sap-fiori-launchpad-for-sap-btp/keyboard-shortcuts-5823b11296014b819d98fb108b4bc1c4), [TanStack Hotkeys](https://github.com/TanStack/hotkeys).
+[FLP keep-alive](https://help.sap.com/docs/ABAP_PLATFORM_NEW/a7b390faab1140c087b8926571e942b7/921e7e2e45494f9a87ae70624155fd7c.html) can retain the same manager across navigation. The [demo component](../../packages/demo-app/webapp/Component.ts) forwards both UI5's activation hooks and the FLP suspend/restore contract. The [sandbox tests](../../packages/kiosk-keyboard/test/e2e/flp-hotkeys.spec.ts) exercise shell focus, app-owned dialogs, UI5 command collisions and actual navigation.
+
+See also [UI5 CommandExecution focus issue #2788](https://github.com/UI5/openui5/issues/2788), [Fiori Elements keyboard shortcuts](https://ui5.sap.com/sdk/docs/topics/0cd318c83ec5473d9a091c1782d03c21.html), [FLP keyboard shortcuts](https://help.sap.com/docs/btp/sap-fiori-launchpad-for-sap-btp/keyboard-shortcuts-5823b11296014b819d98fb108b4bc1c4), [TanStack Hotkeys](https://github.com/TanStack/hotkeys).

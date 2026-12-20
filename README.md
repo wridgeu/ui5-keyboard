@@ -69,7 +69,7 @@ In all three modes, declare the custom libraries in your app `manifest.json`:
 }
 ```
 
-Ensure the consuming app's `minUI5Version` (under `sap.ui5.dependencies`) is at least **1.136**, an LTS release both libraries declare in their `manifest.json` and are built, type-checked, and tested against. The code only uses APIs available since **1.120**, so an app pinned to an older LTS down to 1.120 works too (see the package READMEs).
+Set `sap.ui5.dependencies.minUI5Version` to at least **1.136**. Both libraries declare that minimum. The [hotkey compatibility checks](./docs/shared/TESTING.md#hotkeys-and-the-launchpad) include an older runtime as an extra regression check.
 
 `ui5.hotkeys` is lightweight (no CSS, no heavy dependencies) and best loaded eagerly at app startup.
 
@@ -92,14 +92,17 @@ await Lib.load({ name: "ui5.kiosk" });
 npm install ui5-lib-hotkeys
 ```
 
+Create one manager in `Component.init()` and destroy it in `exit()`. Share it with the component's controllers.
+
 ```ts
 import HotkeyManager from "ui5/hotkeys/HotkeyManager";
 
-const manager = new HotkeyManager();
-const hotkeys = manager.createGroup();
-
-hotkeys.register("Mod+S", () => onSave(), { description: "Save" });
+// In Component.init(), after super.init()
+this.manager = new HotkeyManager({ component: this });
+this.manager.register("Mod+S", () => this.onSave(), { description: "Save" });
 ```
+
+In the Fiori launchpad, native shell shortcuts, UI5 commands and focused controls take priority by default. See the [complete component lifecycle](./packages/hotkeys/README.md#flp-component-pattern) and [migration guide](./packages/hotkeys/README.md#upgrading-an-existing-app).
 
 ### Kiosk Keyboard (UI5 Control)
 
@@ -233,8 +236,8 @@ ui5-keyboard/
 │   ├── kiosk-keyboard-webc/   # kiosk-keyboard-webc (native web component)
 │   └── demo-app/              # Demo application
 │       ├── ui5.yaml           # OpenUI5 dev server config (default)
-│       ├── ui5-flp.yaml       # SAPUI5 + FLP sandbox config (preview-middleware)
-│       └── ui5-pages.yaml     # SAPUI5 self-hosted GitHub Pages build (ui5 build --all)
+│       ├── ui5-flp.yaml       # SAPUI5 1.154 sandbox, FLP tests and self-hosted Pages build
+│       └── webapp/flp.html    # Shared launchpad entry point
 ├── tools/                     # Custom oxlint JS plugins, twin-drift / i18n / packaging checks, build scripts
 ├── patches/                   # Local dependency patches (patch-package), applied on npm install
 └── docs/                      # Architecture, reference, proposals, specs, and README screenshots

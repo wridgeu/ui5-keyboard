@@ -24,10 +24,13 @@ Single entry point for all architecture, reference, and design documentation acr
 
 ### Hotkeys (`ui5-lib-hotkeys`)
 
-| Document                                      | Description                                                     |
-| --------------------------------------------- | --------------------------------------------------------------- |
-| [Architecture](./hotkeys/ARCHITECTURE.md)     | Dispatcher pipeline, module layout, FLP notes, and alternatives |
-| [Multi-key Sequences](./hotkeys/SEQUENCES.md) | Sequence matching state machine and design rationale            |
+| Document                                                                                 | Description                                                            |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Component lifecycle and migration](../packages/hotkeys/README.md#flp-component-pattern) | Share a manager, preserve native shortcuts and handle FLP app switches |
+| [Architecture](./hotkeys/ARCHITECTURE.md)                                                | Event ownership, matching order, activation, cleanup and callbacks     |
+| [Multi-key sequences](./hotkeys/SEQUENCES.md)                                            | Shared prefixes, deadlines and cancellation                            |
+| [TanStack Hotkeys 1.0 review](./hotkeys/TANSTACK-HOTKEYS-V1.md)                          | Feature comparison, dependency experiments, fixes and open decisions   |
+| [Lifecycle checks](./specs/2026-12-19-hotkeys-lifecycle-adversarial-hypotheses.md)       | Browser, sandbox and packaging evidence                                |
 
 ### Kiosk Keyboard (`ui5-lib-kiosk-keyboard`)
 

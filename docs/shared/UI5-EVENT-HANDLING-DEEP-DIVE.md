@@ -154,7 +154,7 @@ From [GitHub Issue #2788](https://github.com/UI5/openui5/issues/2788):
 
 > "We can not provide a stable non-confusing implementation of focus-free shortcuts."
 
-**This is exactly why our HotkeyManager exists.** It uses a `window`-level `keydown` listener in capture phase (via the centralized EventDispatcher), making it focus-independent and able to handle global shortcuts that CommandExecution cannot.
+`HotkeyManager` supports focus-independent shortcuts in standalone apps. In FLP, supply the owning component or a predicate. Ordinary bindings run at window bubble after UI5 command processing. See [native shortcut priority](../../packages/hotkeys/README.md#native-shortcut-priority).
 
 ### Shortcut Validation
 
@@ -220,15 +220,16 @@ UI5 flags emulated mouse events with a `"delayedMouseEvent"` marker (via jQuery'
 
 ### HotkeyManager (`ui5.hotkeys`)
 
-| Aspect                        | Status                 | Notes                                                                                                                                                                                                                  |
-| ----------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Window-level capture listener | **Correct**            | `window` capture listener (via EventDispatcher), fires before UIArea, independent of focus, solves CommandExecution's focus limitation. `stopPropagation` prevents events from reaching `document` listeners entirely. |
-| F6 conflict                   | **Warns**              | F6 is reserved for fast navigation. `validateHotkey` (`internal/validate.ts`) flags it from both `BROWSER_SHORTCUTS` and `SAP_SHORTCUTS`; `register` logs the warnings for a single hotkey, not for a sequence         |
-| UI5 tool shortcuts            | **Warns**              | Ctrl+Alt+Shift+P/S are disallowed and Ctrl+Alt+Shift+T is handled at runtime; all three are in `SAP_SHORTCUTS`                                                                                                         |
-| Browser-reserved shortcuts    | **Warns**              | Ctrl+N/T/W etc. cannot be intercepted in Chrome; they are in `BROWSER_SHORTCUTS`                                                                                                                                       |
-| Fiori Elements conflict       | **Warns**              | Ctrl+S, Ctrl+E, Ctrl+D etc. are Fiori standard; they are in `SAP_SHORTCUTS`                                                                                                                                            |
-| `keypress` event              | **Not used (correct)** | `keypress` is deprecated per W3C; UI5 uses it only for `sapminus`/`sapplus`                                                                                                                                            |
-| AltGr handling                | **Correct**            | Properly detected and skipped                                                                                                                                                                                          |
+Window capture observes key state before a control can stop the event. Ordinary actions wait for window bubble. A UI5 command that cancels the event or stops propagation therefore keeps the action. Only a deliberately registered [`overrideNative` chord](../../packages/hotkeys/README.md#native-shortcut-priority) can intercept it before the UIArea.
+
+| Interaction                              | Default behavior                                                                                          |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| F6, Shift+F6 and UI5 technical shortcuts | Leave fast navigation and tools to UI5.                                                                   |
+| FLP actions such as Alt+H and Ctrl+F1    | Reserve the keys even when the shell forwards them without cancelling.                                    |
+| Save in a Fiori app                      | Run the app shortcut only when no native handler claimed it. Validation can still warn about a collision. |
+| Browser shortcuts                        | Warn about known conflicts. Delivery depends on the browser and OS.                                       |
+| Windows AltGr                            | Ignore AltGraph and Ctrl+Alt with right Alt held.                                                         |
+| Text composition                         | Ignore composing events, dead keys, `Process` and key code 229.                                           |
 
 ### KioskKeyboard (`ui5.kiosk`)
 
@@ -242,13 +243,13 @@ UI5 flags emulated mouse events with a `"delayedMouseEvent"` marker (via jQuery'
 
 ### Deprecated API Avoidance (OpenUI5 2.x readiness)
 
-| Deprecated                           | Replacement                   | Our Status                                                                                                                      |
-| ------------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `jQuery.sap.PseudoEvents`            | `sap/ui/events/PseudoEvents`  | N/A (we don't use pseudo events directly)                                                                                       |
-| `jQuery.sap.ControlEvents`           | `sap/ui/events/ControlEvents` | N/A                                                                                                                             |
-| `jQuery.sap.keycodes`                | `sap/ui/events/KeyCodes`      | N/A (we use `event.key` strings)                                                                                                |
-| `jQuery.sap.handleF6GroupNavigation` | `sap/ui/events/F6Navigation`  | N/A                                                                                                                             |
-| `UIEvent.which` / `UIEvent.keyCode`  | `KeyboardEvent.key`           | **Correct**. Matching uses `event.key`/`event.code`; `keyCode` is read only for the legacy IME signal (`229`) in the pre-filter |
+| Deprecated                           | Replacement                   | Our Status                                                                                                                                                                         |
+| ------------------------------------ | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `jQuery.sap.PseudoEvents`            | `sap/ui/events/PseudoEvents`  | N/A (we don't use pseudo events directly)                                                                                                                                          |
+| `jQuery.sap.ControlEvents`           | `sap/ui/events/ControlEvents` | N/A                                                                                                                                                                                |
+| `jQuery.sap.keycodes`                | `sap/ui/events/KeyCodes`      | N/A (we use `event.key` strings)                                                                                                                                                   |
+| `jQuery.sap.handleF6GroupNavigation` | `sap/ui/events/F6Navigation`  | N/A                                                                                                                                                                                |
+| `UIEvent.which` / `UIEvent.keyCode`  | `KeyboardEvent.key`           | **Correct**. Matching uses `event.key`/`event.code`; `keyCode` is read only for the legacy IME signal (`229`) and for FLP shell reservations, which the shell matches by `keyCode` |
 
 ## Sources
 
